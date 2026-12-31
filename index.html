@@ -717,6 +717,7 @@ body.touch #joyL{display:flex}body.touch #help{display:none}
     <div id="qCount"></div>
     <p id="qInfo"></p>
     <div id="qServer" class="srv"></div>
+    <button class="btn green" id="qBots" data-soc="qbots">BOTLARLA OYNA</button>
     <button class="btn" data-soc="qcancel">LƏĞV ET</button>
   </div>
 </div>
@@ -5232,7 +5233,7 @@ function setupInput() {
       save[r.k] += r.v; renderAll();
     }
     if (d.soc) { socialClick(d, b); return b.blur(); }
-    if (b.id === 'play') (save.online || inParty()) ? startOnline() : startBattle();
+    if (b.id === 'play') onlineMode() ? startOnline() : startBattle();
     if (b.id === 'friendBtn') startBattle(true);
     if (b.id === 'again') { const fr = battle.friendly, online = !!battle.net; leaveBattle(); online ? startOnline() : startBattle(fr); }
     if (b.id === 'toMenu') leaveBattle();
@@ -5495,21 +5496,22 @@ function matchIntro(b) {
 /* =====================================================================
    ONLAYN: server seçimi və bağlantı (WebSocket)
    ===================================================================== */
-const SERVER_KEY = 'roki_selected_server_v1', SERVER_URL_KEY = 'roki_custom_server_v1';
+const SERVER_KEY = 'roki_selected_server_v2', SERVER_URL_KEY = 'roki_custom_server_v1';
+/* rəsmi server: oyun açılan kimi buna qoşulur */
+const OFFICIAL_URL = 'wss://roki-stars.onrender.com';
 const GAME_SERVERS = [
+  { id: 'main', label: 'ROKİ Server', url: OFFICIAL_URL },
   { id: 'off', label: 'Oflayn', url: '' },
-  { id: 'eu', label: 'Avropa (EU)', url: 'wss://ws-eu.rokistars.com' },
-  { id: 'tr', label: 'Türkiyə (TR)', url: 'wss://ws-tr.rokistars.com' },
   { id: 'local', label: 'Lokal Test', url: 'ws://localhost:8080' },
   { id: 'custom', label: 'Öz serverim', url: '' }
 ];
-/* oyun serverin özündən açılıbsa (http), ünvan avtomatik tapılır */
-if (location.protocol.startsWith('http')) GAME_SERVERS.splice(1, 0, { id: 'auto', label: 'Bu sayt', url: (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host });
+/* oyun serverin özündən açılıbsa (http), həmin ünvan işlədilir */
+if (location.protocol.startsWith('http') && /onrender\.com$|^localhost|^\d+\.\d+\.\d+\.\d+/.test(location.host)) GAME_SERVERS[0].url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
 const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
 
 const net = { ws: null, state: 'off', ping: 0, timer: null, retry: null, stop: false, on: {} };
-const selectedServer = () => GAME_SERVERS.find(s => s.id === lsGet(SERVER_KEY)) || GAME_SERVERS.find(s => s.id === 'auto') || GAME_SERVERS[0];
+const selectedServer = () => GAME_SERVERS.find(s => s.id === lsGet(SERVER_KEY)) || GAME_SERVERS[0];
 const serverUrl = () => selectedServer().id === 'custom' ? lsGet(SERVER_URL_KEY) : selectedServer().url;
 const netSend = data => { if (net.ws?.readyState !== 1) return false; net.ws.send(JSON.stringify(data)); return true; };
 
@@ -5550,7 +5552,8 @@ function netConnect() {
     if (!net.stop) net.retry = setTimeout(netConnect, 4000);
   };
 }
-const netLabel = () => ({ off: 'Oflayn', connecting: 'Qoşulur...', connected: 'Qoşuldu', error: 'Server əlçatan deyil' })[net.state];
+// rəsmi server yatıbsa oyanması ~1 dəqiqə çəkir: xəta yox, gözləmə göstərilir
+const netLabel = () => net.state === 'error' && selectedServer().id === 'main' ? 'Serverə qoşulur...' : ({ off: 'Oflayn', connecting: 'Qoşulur...', connected: 'Qoşuldu', error: 'Server əlçatan deyil' })[net.state];
 function renderNet() {
   const box = document.getElementById('netBox');
   if (!box) return;
@@ -5594,6 +5597,7 @@ try {
 const saveSocial = () => lsSet(FRIENDS_KEY, JSON.stringify(social.data));
 const isFriend = id => social.data.friends.some(f => f.id === id);
 const inParty = () => social.party.members.length > 0;
+const onlineMode = () => save.online !== false || inParty(); // standart olaraq onlayn
 const isLeader = () => !inParty() || social.party.leader === myId();
 
 /* ---------- server ilə tanışlıq ---------- */
@@ -5695,8 +5699,15 @@ function renderQueue() {
   el.hidden = false;
   $('qMode').textContent = MODES[mode].name;
   const connected = net.state === 'connected';
-  $('qServer').hidden = connected;
-  if (!connected) { fillServerForm($('qServer')); $('qCount').textContent = ''; $('qInfo').textContent = serverUrl() ? netLabel() : 'Onlayn oynamaq üçün server ünvanı yaz.'; return; }
+  const own = selectedServer().id === 'custom' || !serverUrl(); // rəsmi serverdə ünvan yazmaq lazım deyil
+  $('qServer').hidden = connected || !own;
+  $('qBots').hidden = connected;
+  if (!connected) {
+    if (own) fillServerForm($('qServer'));
+    $('qCount').textContent = '';
+    $('qInfo').textContent = !serverUrl() ? 'Onlayn oynamaq üçün server ünvanı yaz.' : own ? netLabel() : 'Serverə qoşulur... İlk dəfə 1 dəqiqəyə qədər çəkə bilər.';
+    return;
+  }
   const tick = () => {
     const left = q ? Math.max(0, Math.ceil((q.until - Date.now()) / 1000)) : 0;
     $('qCount').textContent = q ? `${q.count}/${q.max}` : '';
@@ -5762,7 +5773,7 @@ function renderFriends() {
         <form id="frForm"><input id="frSearch" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Dostun ID-si (10 simvol)"><button aria-label="Axtar">🔍</button></form>
         ${social.note ? `<p class="frnote">${social.note}</p>` : ''}${found || ''}</div>
       <div class="frbox"><small>Gələn istəklər</small>${requests || '<p class="empty">İstək yoxdur.</p>'}</div>
-      ${connected ? '' : `<div class="frbox"><small>${serverUrl() ? netLabel() : 'Onlayn server ünvanı'}</small><div class="srv"></div></div>`}
+      ${connected ? '' : `<div class="frbox"><small>${serverUrl() ? netLabel() : 'Onlayn server ünvanı'}</small>${selectedServer().id === 'custom' || !serverUrl() ? '<div class="srv"></div>' : ''}</div>`}
       ${inParty() ? '<button class="btn" data-soc="pleave">KOMANDADAN AYRIL</button>' : ''}
     </div><div class="frlist">${rows || '<p class="empty">Hələ dostun yoxdur. ID-ni dostuna göndər və ya onun ID-sini axtar.</p>'}</div></div>`;
   if (el._html === html) return; // dəyişməyibsə yenidən qurma: toxunuş itməsin
@@ -5807,8 +5818,8 @@ function renderPartySlots() {
   }
   const n = social.data.requests.length;
   $('frDot').hidden = !n; $('frDot').textContent = n;
-  $('onlineBtn').classList.toggle('on', !!save.online || inParty());
-  $('onlineBtn').textContent = save.online || inParty() ? '🌐 ONLAYN: AÇIQ' : '🌐 ONLAYN: BAĞLI';
+  $('onlineBtn').classList.toggle('on', onlineMode());
+  $('onlineBtn').textContent = onlineMode() ? '🌐 ONLAYN: AÇIQ' : '🌐 ONLAYN: BAĞLI';
 }
 function renderSocial() { renderPartySlots(); renderFriends(); }
 
@@ -5840,7 +5851,8 @@ function socialClick(d, el) {
       netSend({ type: 'ires', id: social.invite.id, ok: d.soc === 'iyes' });
       social.invite = null; renderInvite(); closeFriends(); break;
     case 'qcancel': return cancelOnline();
-    case 'mode': save.online = !save.online && !inParty(); persist(); break;
+    case 'mode': save.online = !onlineMode() || inParty(); persist(); break;
+    case 'qbots': cancelOnline(); return startBattle();
   }
   renderSocial();
 }
@@ -6763,6 +6775,10 @@ Səni komandaya dəvət edir|Invites you to a team|Seni takıma davet ediyor|П�
 🌐 ONLAYN: BAĞLI|🌐 ONLINE: OFF|🌐 ÇEVRİMİÇİ: KAPALI|🌐 ОНЛАЙН: ВЫКЛ
 Server ilə əlaqə kəsildi. Maç dayandı.|Lost connection to the server. Match stopped.|Sunucu bağlantısı koptu. Maç durdu.|Связь с сервером потеряна. Матч остановлен.
 Bu sayt|This site|Bu site|Этот сайт
+BOTLARLA OYNA|PLAY WITH BOTS|BOTLARLA OYNA|ИГРАТЬ С БОТАМИ
+ROKİ Server|ROKI Server|ROKİ Sunucusu|Сервер ROKI
+Serverə qoşulur...|Connecting to the server...|Sunucuya bağlanılıyor...|Подключение к серверу...
+Serverə qoşulur... İlk dəfə 1 dəqiqəyə qədər çəkə bilər.|Connecting to the server... The first time can take up to a minute.|Sunucuya bağlanılıyor... İlk seferde 1 dakikaya kadar sürebilir.|Подключение к серверу... В первый раз может занять до минуты.
 `.trim().split('\n').map(l => l.split('|'));
 
 /* cümlə quruluşu dildən asılı olanlar: [şablon, en, tr, ru]; $1… qrupları ayrıca tərcümə olunur */
