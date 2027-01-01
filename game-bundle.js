@@ -620,7 +620,7 @@ function modelFoxlen(c) {
       .add(cone(0.075, 0.17, 12), dark, { p: [s * 0.38, 2.5, -0.07], r: [0, 0, -s * 0.36], s: [1.05, 1, 0.62], line: false });
   }
   // lələkli ovçu papağı
-  if (!c.santa) head.add(lathe([[0.345, 2.14], [0.31, 2.27], [0.19, 2.39], [0.01, 2.45]]), c.hat, { p: [0, 0, 0.02] })
+  if (!c.santa && !c.pirate) head.add(lathe([[0.345, 2.14], [0.31, 2.27], [0.19, 2.39], [0.01, 2.45]]), c.hat, { p: [0, 0, 0.02] })
     .add(tor(0.36, 0.055), c.hat, { p: [0, 2.15, 0.02], r: [PI / 2 + 0.08, 0, 0] })
     .add(cone(0.2, 0.46, 8), c.hat, { p: [0.02, 2.2, 0.32], r: [PI / 2 - 0.12, 0, 0], s: [1.2, 1, 0.3] })
     .add(tor(0.32, 0.032), leather, { p: [0, 2.235, 0.02], r: [PI / 2 + 0.05, 0, 0] })
@@ -1216,8 +1216,17 @@ const START_CHAR = 'addi';
 const SHOWDOWN_CUPS = [8, 6, 4, 3, 2, 1, 0, -1, -2, -4];
 const ORDINAL = ['1-ci', '2-ci', '3-cü', '4-cü', '5-ci', '6-cı', '7-ci', '8-ci', '9-cu', '10-cu'];
 const trophyDelta = (mode, result, rank) => mode === 'showdown' ? SHOWDOWN_CUPS[rank - 1] : result === 'win' ? 8 : result === 'loss' ? -2 : 0;
-/* hər karakterin öz rankı: [0;150] → 5, (150;300] → 10, 300-dən yuxarı → 15 */
-const rankOf = cups => cups <= 150 ? 5 : cups <= 300 ? 10 : 15;
+/* hər karakterin öz rankı (1–30): [lazım olan kupa, mükafat növü, miqdar] */
+const RANKS = [
+  [20, 'gold', 10], [40, 'gold', 10], [60, 'gold', 15], [100, 'gold', 15], [140, 'power', 50], [180, 'gold', 20],
+  [220, 'gold', 20], [260, 'gold', 25], [300, 'gold', 25], [340, 'power', 100], [380, 'gold', 30], [420, 'gold', 30],
+  [460, 'gold', 35], [500, 'gold', 35], [540, 'power', 150], [580, 'gold', 40], [620, 'gold', 40], [660, 'gold', 50],
+  [700, 'gems', 5], [750, 'power', 200], [800, 'gold', 60], [850, 'gold', 70], [900, 'gold', 80], [950, 'gems', 10],
+  [1000, 'power', 400], [1050, 'gold', 100], [1100, 'gold', 120], [1150, 'gold', 150], [1200, 'gems', 20], [1250, 'power', 500]
+];
+const RANK_TIERS = [['bronze', 'Bronz'], ['silver', 'Gümüş'], ['gold', 'Altın'], ['crystal', 'Kristal'], ['myth', 'Əfsanə']];
+const rankOf = cups => { let n = 0; while (n < RANKS.length && cups >= RANKS[n][0]) n++; return n; };
+const rankTier = rank => RANK_TIERS[Math.max(0, Math.ceil(rank / 6) - 1)];
 
 const ROAD_MAX = 10000;
 const chestR = (k, n = 1) => ({ chest: k, n });
@@ -1430,6 +1439,7 @@ function groundTexture(grid) {
 function buildArena(mode, flip) {
   if (mode === 'ko') return buildIceArena();
   if (sportModes(mode)) return buildSportArena(mode, flip);
+  if (mode === 'gems') return buildShipArena();
   _seed = 11;
   const scene = new THREE.Scene(), grid = buildGrid(), mats = makeMaterials();
   addLights(scene, true);
@@ -1532,18 +1542,7 @@ function buildArena(mode, flip) {
 
   // mərkəz: brilyant quyusu (Çalalım) və ya daş gerb (Savaş Vakti)
   scene.add(staticGroup(mats, p => {
-    if (mode === 'gems') {
-      for (let i = 0; i < 12; i++) {
-        const a = i / 12 * PI * 2;
-        p.add(rbox(0.58, 0.3, 0.36, 0.08), i % 3 ? '#8d8f98' : '#d9a441', { p: [Math.sin(a) * 1.05, 0.14, Math.cos(a) * 1.05], r: [0, a, 0] });
-      }
-      p.add(cyl(0.98, 0.98, 0.08, 28), '#265f78', { p: [0, 0.05, 0] });
-      for (let i = 0; i < 9; i++) {
-        const a = i * 2.4, r = i ? 0.25 + (i % 3) * 0.2 : 0;
-        p.add(new THREE.OctahedronGeometry(i ? 0.2 : 0.38), i % 3 ? '#63d8ff' : '#48e07a',
-          { p: [Math.sin(a) * r, i ? 0.22 : 0.45, Math.cos(a) * r], r: [srand(), srand(), 0], s: [1, 1.3, 1], kind: 'shiny' });
-      }
-    } else {
+    {
       p.add(tor(1.05, 0.12), '#b98a50', { p: [0, 0.03, 0], r: [PI / 2, 0, 0], s: [1, 1, 0.4] })
         .add(sph(0.42), '#efe7d4', { p: [0, 0.14, -0.08], s: [1, 0.55, 1] })
         .add(rbox(0.42, 0.14, 0.3, 0.05), '#efe7d4', { p: [0, 0.08, 0.36] })
@@ -1554,34 +1553,259 @@ function buildArena(mode, flip) {
   return { scene, grid, walls3d, bushes, bushMat, bushFade, mats };
 }
 
-/* yeni il lobbisi: qarlı kolizey, bəzəkli yolka, girlyandalar, qar və atəşfəşanlıq */
+
+/* =====================================================================
+   KORSAN GƏMİSİ: Brilyant Tutma arenası və 3D lobbi göyərtəsi
+   ===================================================================== */
+/* Xəritənin sol-üst dörddəbiri (sətir 0–9, sütun 0–14); qalanı güzgü kimi qurulur.
+   W = tir / çəllək, C = taxta qutu, B = yosun kolu, A = dəniz */
+const SHIP_QUARTER = [
+  'AAAAAA....W....',
+  'AAAA...........',
+  'AA.............',
+  'A....CC......BB',
+  'A....CC..CCB.WW',
+  '..W......CBB...',
+  '..W......BBB...',
+  '.....B.........',
+  '.....BW..W.....',
+  '.....BW..W.....'
+];
+function shipGrid() {
+  const row = r => { const half = SHIP_QUARTER[r <= 9 ? r : ROWS - 1 - r]; return [...half, ...[...half.slice(0, 14)].reverse()]; };
+  return Array.from({ length: ROWS }, (_, r) => row(r));
+}
+
+/* taxta döşəmə teksturası */
+function plankCanvas(w, h, plank) {
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const x = cv.getContext('2d');
+  for (let y = 0, i = 0; y < h; y += plank, i++) {
+    for (let px = -((i * 97) % 220); px < w; px += 220) {
+      x.fillStyle = ['#b9814a', '#c08a52', '#b27a44', '#c79259'][Math.floor(srand() * 4)];
+      x.fillRect(px, y, 220, plank);
+      x.fillStyle = 'rgba(70,38,16,.55)'; x.fillRect(px, y, 3, plank);
+      x.fillStyle = 'rgba(60,34,14,.4)'; x.fillRect(px + 12, y + plank / 2 - 2, 4, 4); x.fillRect(px + 202, y + plank / 2 - 2, 4, 4);
+    }
+    x.fillStyle = 'rgba(70,38,16,.5)'; x.fillRect(0, y, w, 3);
+  }
+  return [cv, x];
+}
+function canvasTex(cv) {
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+function shipGround(grid) {
+  const S = 56, W = COLS * S, H = ROWS * S;
+  const [cv, x] = plankCanvas(W, H, 28);
+  // dəniz (gəmidən kənar xanalar)
+  grid.forEach((row, r) => row.forEach((t, c) => {
+    if (t !== 'A') return;
+    x.fillStyle = '#1c8fa6'; x.fillRect(c * S, r * S, S, S);
+    x.fillStyle = 'rgba(220,250,255,.55)'; x.fillRect(c * S + 8 + srand() * 20, r * S + 10 + srand() * 34, 10 + srand() * 20, 4);
+  }));
+  // gəminin bortu: dənizlə göyərtənin sərhədi
+  const deck = (c, r) => r >= 0 && r < ROWS && c >= 0 && c < COLS && grid[r][c] !== 'A';
+  grid.forEach((row, r) => row.forEach((t, c) => {
+    if (t === 'A') return;
+    for (const [dc, dr, ex, ey, ew, eh] of [[-1, 0, 0, 0, 12, S], [1, 0, S - 12, 0, 12, S], [0, -1, 0, 0, S, 12], [0, 1, 0, S - 12, S, 12]]) {
+      if (deck(c + dc, r + dr)) continue;
+      x.fillStyle = '#5c3218'; x.fillRect(c * S + ex, r * S + ey, ew, eh);
+    }
+  }));
+  const ring = (c, r, rad) => {
+    x.lineWidth = 12; x.strokeStyle = '#6d6a66'; x.beginPath(); x.arc((c + 0.5) * S, (r + 0.5) * S, rad * S, 0, PI * 2); x.stroke();
+    x.lineWidth = 4; x.strokeStyle = '#c9c5bd'; x.beginPath(); x.arc((c + 0.5) * S, (r + 0.5) * S, rad * S, 0, PI * 2); x.stroke();
+  };
+  ring(14, 9, 2.6); ring(3, 9, 2.1); ring(25, 9, 2.1);
+  // barmaqlıqlar (keçilə bilən dekor)
+  for (const [c, r] of [[7, 8.5], [20, 8.5], [16, 0.7], [16, 16.3]]) {
+    const px = c * S + 4, py = r * S + 4, side = S * 1.7;
+    x.fillStyle = '#4a3322'; x.fillRect(px, py, side, side);
+    x.fillStyle = '#1e140c';
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) x.fillRect(px + 8 + i * 22, py + 8 + j * 22, 14, 14);
+  }
+  return canvasTex(cv);
+}
+
+function barrel(p, x, z, s = 1, y = 0) {
+  p.add(lathe([[0.42, 0], [0.55, 0.3], [0.56, 0.55], [0.44, 1.02], [0.01, 1.04]]), '#9a6030', { p: [x, y, z], s: [s, s, s] })
+    .add(tor(0.52 * s, 0.05 * s), '#3f3a36', { p: [x, y + 0.22 * s, z], r: [PI / 2, 0, 0] })
+    .add(tor(0.52 * s, 0.05 * s), '#3f3a36', { p: [x, y + 0.75 * s, z], r: [PI / 2, 0, 0] })
+    .add(cyl(0.4 * s, 0.4 * s, 0.05, 14), '#c38b4d', { p: [x, y + 1.05 * s, z], line: false });
+}
+function cannon(p, x, z, dir) { // dir: lülənin baxdığı tərəf (z oxu)
+  p.add(rbox(0.95, 0.35, 1.1, 0.08), '#6e4022', { p: [x, 0.3, z] })
+    .bone([x, 0.7, z - dir * 0.4], [x, 0.8, z + dir * 1.15], 0.34, 0.24, '#b98a36', { kind: 'shiny' })
+    .add(tor(0.25, 0.07), '#8a6426', { p: [x, 0.8, z + dir * 1.15] })
+    .ball([x, 0.7, z - dir * 0.48], 0.2, '#8a6426');
+  for (const s of [-1, 1]) p.add(cyl(0.28, 0.28, 0.16, 12), '#3f2a18', { p: [x + s * 0.55, 0.28, z], r: [0, 0, PI / 2] });
+}
+
+function buildShipArena() {
+  _seed = 23;
+  const scene = new THREE.Scene(), grid = shipGrid(), mats = makeMaterials();
+  addLights(scene, true);
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(160, 130), new THREE.MeshToonMaterial({ color: '#1c8fa6', gradientMap: toonRamp() }));
+  sea.rotation.x = -PI / 2; sea.position.y = -0.06; scene.add(sea);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(COLS * TILE, ROWS * TILE), new THREE.MeshToonMaterial({ map: shipGround(grid), gradientMap: toonRamp() }));
+  ground.rotation.x = -PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+  const barrelTpl = staticGroup(mats, p => barrel(p, 0, 0, 1.15), 0.035);
+  const beam = horizontal => staticGroup(mats, p => {
+    const [w, d] = horizontal ? [1.52, 0.72] : [0.72, 1.52];
+    p.add(rbox(w, 0.62, d, 0.14), '#8a5226', { p: [0, 0.36, 0] })
+      .add(rbox(w * (horizontal ? 1 : 1.12), 0.18, d * (horizontal ? 1.12 : 1), 0.07), '#b0743a', { p: [0, 0.74, 0] });
+  }, 0.035);
+  const beamH = beam(true), beamV = beam(false);
+  const crate = staticGroup(mats, p => {
+    p.add(rbox(1.3, 1.12, 1.3, 0.07), '#d09440', { p: [0, 0.57, 0] });
+    for (const s of [-1, 1]) {
+      p.add(rbox(1.4, 0.16, 0.18, 0.04), '#94591f', { p: [0, 1.1, s * 0.6] })
+        .add(rbox(0.18, 0.16, 1.4, 0.04), '#94591f', { p: [s * 0.6, 1.1, 0] })
+        .add(rbox(0.16, 1.5, 0.08, 0.03), '#a86a28', { p: [0, 0.57, s * 0.66], r: [0, 0, 0.8] });
+    }
+    p.add(rbox(1.15, 0.08, 0.16, 0.03), '#a86a28', { p: [0, 1.15, 0], r: [0, PI / 4, 0], line: false });
+  }, 0.035);
+  // dəniz yosunu: hündür, ensiz yarpaqlar
+  const bushMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp() });
+  const bushFade = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp(), transparent: true, opacity: 0.45, depthWrite: false });
+  const bushGeo = [0, 1, 2].map(() => mergeGeo(Array.from({ length: 34 }, (_, i) => {
+    const h = 0.65 + srand() * 0.6, g = cone(0.11, h, 4);
+    g.rotateZ((srand() - 0.5) * 0.6); g.rotateX((srand() - 0.5) * 0.6);
+    g.translate(((i % 6) - 2.5) * 0.25 + (srand() - 0.5) * 0.14, h / 2 - 0.06, (Math.floor(i / 6) - 2.5) * 0.25 + (srand() - 0.5) * 0.14);
+    return { g, c: new THREE.Color(['#3f8f35', '#5fae3c', '#2f7a40'][i % 3]) };
+  })));
+
+  const walls3d = new Map(), bushes = new Map(), wall = (c, r) => grid[r]?.[c] === 'W';
+  grid.forEach((row, r) => row.forEach((t, c) => {
+    const x = cellX(c), z = cellZ(r), key = r * COLS + c;
+    let m = null;
+    if (t === 'W') m = instance(wall(c - 1, r) || wall(c + 1, r) ? beamH : wall(c, r - 1) || wall(c, r + 1) ? beamV : barrelTpl, x, z);
+    if (t === 'C') m = instance(crate, x, z);
+    if (m) { walls3d.set(key, m); scene.add(m); }
+    if (t === 'B') { const b = new THREE.Mesh(bushGeo[(r * 7 + c) % 3], bushMat); b.position.set(x, 0, z); bushes.set(key, b); scene.add(b); }
+  }));
+
+  // bortlar, dor ağacları, toplar, çəlləklər
+  scene.add(staticGroup(mats, p => {
+    const deck = (c, r) => r >= 0 && r < ROWS && c >= 0 && c < COLS && grid[r][c] !== 'A';
+    grid.forEach((row, r) => row.forEach((t, c) => {
+      if (t === 'A') return;
+      for (const [dc, dr] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        if (deck(c + dc, r + dr)) continue;
+        const h = dr === 1 ? 0.3 : 0.75, x = cellX(c) + dc * (TILE / 2 + 0.2), z = cellZ(r) + dr * (TILE / 2 + 0.2);
+        p.add(rbox(dc ? 0.4 : TILE + 0.1, h, dc ? TILE + 0.1 : 0.4, 0.1), '#7a4522', { p: [x, h / 2, z] })
+          .add(rbox(dc ? 0.52 : TILE + 0.14, 0.14, dc ? TILE + 0.14 : 0.52, 0.06), '#c08a4c', { p: [x, h + 0.05, z], line: false });
+      }
+    }));
+    const mast = (x, z) => {
+      p.add(cyl(0.75, 0.85, 0.5, 16), '#6a6560', { p: [x, 0.25, z] })
+        .add(cyl(0.38, 0.5, 4.6, 14), '#a8682f', { p: [x, 2.5, z] })
+        .add(tor(0.46, 0.08), '#e0b04a', { p: [x, 1.4, z], r: [PI / 2, 0, 0], kind: 'shiny' });
+    };
+    mast(0, -HH - 0.9); mast(-HW - 0.9, 0); mast(HW + 0.9, 0);
+    for (const x of [-6.5, 6.5]) { cannon(p, x, -HH - 0.5, -1); cannon(p, x, HH + 0.5, 1); }
+    for (const [x, z, s] of [[-17.2, -10.4, 1], [17.4, -10.2, 0.9], [-17.4, 10.3, 0.9], [17.2, 10.4, 1], [-HW - 0.9, -5.5, 0.8], [HW + 0.9, 5.5, 0.8]]) barrel(p, x, z, s);
+    // xəzinə sandığı və kəndir halqaları
+    p.add(rbox(1.2, 0.6, 0.8, 0.08), '#7a4522', { p: [-3.2, 0.3, -HH - 0.9] })
+      .add(cyl(0.4, 0.4, 1.2, 14), '#e0b04a', { p: [-3.2, 0.6, -HH - 0.9], r: [0, 0, PI / 2], kind: 'shiny' });
+    for (const [x, z] of [[-14, -HH - 0.7], [14, HH + 0.7]]) p.add(tor(0.6, 0.11), '#d9b878', { p: [x, 0.1, z], r: [PI / 2, 0, 0] }).add(tor(0.36, 0.11), '#d9b878', { p: [x, 0.13, z], r: [PI / 2, 0, 0] });
+    // brilyant quyusu
+    p.add(cyl(1.25, 1.4, 0.16, 24), '#6d6a72', { p: [0, 0.06, 0] })
+      .add(cyl(0.72, 0.72, 0.1, 24), '#7a2fc2', { p: [0, 0.17, 0] });
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * PI * 2;
+      p.add(rbox(0.42, 0.22, 0.5, 0.07), i % 2 ? '#d99b3a' : '#5a6fd0', { p: [Math.sin(a) * 1.02, 0.2, Math.cos(a) * 1.02], r: [0, a, 0] })
+        .add(new THREE.OctahedronGeometry(0.13), i % 2 ? '#d58bff' : '#6fd6ff', { p: [Math.sin(a) * 1.6, 0.12, Math.cos(a) * 1.6], s: [1, 1.4, 1], kind: 'shiny' });
+    }
+    p.add(new THREE.OctahedronGeometry(0.48), '#c77dff', { p: [0, 0.72, 0], s: [1, 1.2, 1], kind: 'shiny' });
+  }, 0.035));
+
+  return { scene, grid, walls3d, bushes, bushMat, bushFade, mats };
+}
+
+/* ---------- lobbi: 3D gəmi göyərtəsi ---------- */
 function buildMenuScene() {
+  _seed = 5;
   const scene = new THREE.Scene(), mats = makeMaterials();
   addLights(scene, false);
-  // gəmi göyərtəsi: arxa fon şəkli ekranı kəsilərək doldurur
-  scene.background = new THREE.Color('#2a6f9e');
-  let deck = null;
-  const img = new Image();
-  img.onload = () => {
-    deck = new THREE.CanvasTexture(img); deck.colorSpace = THREE.SRGBColorSpace;
-    deck.needsUpdate = true; scene.background = deck;
-  };
-  img.src = ASSETS.deck;
+  try { // gündüz səması
+    const cv = document.createElement('canvas'); cv.width = 4; cv.height = 256;
+    const g = cv.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, '#2f7fe0'); gr.addColorStop(0.2, '#8fd0ff'); gr.addColorStop(0.35, '#e6f6ff'); gr.addColorStop(1, '#1c8fa6');
+    g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+    scene.background = canvasTex(cv);
+  } catch (e) { scene.background = new THREE.Color('#6fc0f5'); }
+
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(220, 120), new THREE.MeshToonMaterial({ color: '#1fa0bc', gradientMap: toonRamp() }));
+  sea.rotation.x = -PI / 2; sea.position.set(0, -2.2, -62); scene.add(sea);
+  const [planks] = plankCanvas(1024, 768, 48);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(22, 16), new THREE.MeshToonMaterial({ map: canvasTex(planks), gradientMap: toonRamp() }));
+  floor.rotation.x = -PI / 2; floor.position.set(0, -0.32, 2.6); scene.add(floor);
+
   scene.add(staticGroup(mats, p => {
+    // döyüşçünün dayandığı meydança
     p.add(cyl(1.62, 1.74, 0.26, 40), '#7a4a24', { p: [0, -0.19, 0] })
       .add(cyl(1.45, 1.5, 0.1, 40), '#a8703a', { p: [0, -0.06, 0] })
       .add(tor(0.95, 0.03), '#f2c24a', { p: [0, -0.008, 0], r: [PI / 2, 0, 0], kind: 'shiny', line: false })
       .add(tor(1.62, 0.09), '#f2c24a', { p: [0, -0.07, 0], r: [PI / 2, 0, 0], kind: 'shiny', line: false });
-    for (let i = 0; i < 12; i++) {
-      const a = i / 12 * PI * 2;
-      p.bone([Math.sin(a) * 0.95, -0.008, Math.cos(a) * 0.95], [Math.sin(a) * 1.44, -0.008, Math.cos(a) * 1.44], 0.012, 0.012, '#6a3d1c', { line: false });
+    // arxa bort və məhəccər
+    p.add(rbox(22, 0.5, 0.4, 0.08), '#6e3d1c', { p: [0, -0.07, -5.4] })
+      .add(rbox(22, 0.2, 0.5, 0.08), '#c08a4c', { p: [0, 0.98, -5.4] });
+    for (let x = -10.5; x <= 10.5; x += 0.75) p.add(cyl(0.09, 0.13, 0.8, 8), '#a8682f', { p: [x, 0.52, -5.4] });
+    for (const x of [-9, -3, 3, 9]) p.add(rbox(0.36, 1.35, 0.46, 0.08), '#7a4522', { p: [x, 0.36, -5.4] }).ball([x, 1.14, -5.4], 0.18, '#f2c24a');
+    // dor ağacları, yelkənlər, kəndirlər
+    for (const s of [-1, 1]) {
+      p.add(cyl(0.22, 0.34, 9, 12), '#8a5226', { p: [s * 4.9, 4.1, -4.4] })
+        .bone([s * 2.9, 5.2, -4.5], [s * 7, 5.2, -4.5], 0.1, 0.1, '#6e3d1c')
+        .tube([[s * 4.9, 4.4, -4.62], [s * 4.9, 3.75, -4.2], [s * 4.9, 3.1, -4.55]], [1.5, 1.75, 1.35], '#f3e6c4', { flat: 0.12, up: [0, 0, 1] });
+      for (let i = 0; i < 4; i++) p.bone([s * 4.9, 5.6, -4.5], [s * (6.2 + i * 0.75), -0.3, -5.1], 0.025, 0.025, '#5a4326', { line: false });
+    }
+    for (let i = 0; i < 7; i++) p.bone([5.9 + i * 0.38, 0.6 + i * 0.02, -5.15], [7.2 + i * 0.1, 3.2, -5], 0.02, 0.02, '#5a4326', { line: false });
+    barrel(p, -4.1, -3.9, 1); barrel(p, -3.15, -4.45, 0.85); barrel(p, -4.15, -3.9, 0.7, 1.06); barrel(p, 7.4, -2.2, 0.9);
+    for (const [x, y, z, s] of [[3.7, 0.18, -4.1, 1], [4.7, 0.08, -3.5, 0.8], [3.9, 1.05, -4.1, 0.65]]) {
+      p.add(rbox(s, s, s, 0.06), '#c98a3c', { p: [x, y, z], r: [0, 0.35, 0] })
+        .add(rbox(s * 1.08, s * 0.14, s * 1.08, 0.03), '#8a5220', { p: [x, y, z], r: [0, 0.35, 0], line: false });
+    }
+    cannon(p, -7, -3.2, -1); cannon(p, 7.2, -4.1, -1);
+    // xəzinə və sikkələr
+    p.add(rbox(1, 0.5, 0.65, 0.08), '#7a4522', { p: [2.5, -0.07, -2.6], r: [0, -0.4, 0] })
+      .add(cyl(0.33, 0.33, 1, 14), '#9a5a26', { p: [2.5, 0.2, -2.6], r: [0, -0.4, PI / 2] })
+      .add(rbox(0.14, 0.2, 0.7, 0.03), '#f2c24a', { p: [2.5, 0.22, -2.6], r: [0, -0.4, 0], kind: 'shiny' });
+    for (let i = 0; i < 14; i++) p.add(cyl(0.1, 0.1, 0.03, 10), '#ffd23f', { p: [1.9 + srand() * 1.2, -0.29 + srand() * 0.04, -2.3 + srand() * 0.7], r: [srand() * 0.3, 0, srand() * 0.3], kind: 'shiny' });
+    // uzaq adalar
+    for (const [x, z, s] of [[-17, -34, 1.5], [15, -44, 2.1]]) {
+      p.add(sph(1.6), '#e8c987', { p: [x, -2.2, z], s: [2.2 * s, 0.55 * s, 1.4 * s] })
+        .add(sph(1.2), '#4f9e3c', { p: [x, -1.6 + 0.4 * s, z], s: [1.8 * s, 0.6 * s, s] })
+        .tube([[x + s, -1, z], [x + s * 1.4, s, z], [x + s * 1.3, s * 2.4, z]], [0.3 * s, 0.22 * s, 0.16 * s], '#9b6a37');
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * PI * 2, tx = x + s * 1.3, ty = s * 2.4;
+        p.tube([[tx, ty, z], [tx + Math.cos(a) * s, ty + 0.4 * s, z + Math.sin(a) * s], [tx + Math.cos(a) * 1.9 * s, ty - 0.4 * s, z + Math.sin(a) * 1.9 * s]], [0.08, 0.4 * s, 0.02], '#3f9b37', { flat: 0.12, up: [-Math.sin(a), 0, Math.cos(a)], line: false });
+      }
     }
   }, 0.03));
-  scene.userData.tick = () => {
-    if (!deck) return;
-    const k = (innerWidth / innerHeight) / (img.width / img.height);
-    deck.repeat.set(Math.min(1, k), Math.min(1, 1 / k));
-    deck.offset.set((1 - deck.repeat.x) / 2, (1 - deck.repeat.y) / 2);
+
+  const lit = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const cloud = (geo, list) => new THREE.Mesh(mergeGeo(list.map(([x, y, z, c]) => ({ g: geo.clone().translate(x, y, z), c: new THREE.Color(c) }))), lit);
+  // buludlar və dalğa köpükləri hərəkət edir
+  const puff = sph(1, 12, 8);
+  const clouds = [[-9, 7.4, -30], [7, 8.6, -34], [19, 6.8, -32]].map(([x, y, z]) => {
+    const m = cloud(puff, [[0, 0, 0, '#ffffff'], [1.1, 0.2, 0, '#ffffff'], [-1.1, -0.1, 0, '#ffffff'], [0.4, 0.6, 0, '#ffffff']]);
+    m.position.set(x, y, z); scene.add(m);
+    return m;
+  });
+  const foam = sph(0.09, 6, 4);
+  const waves = [0, 1].map(k => {
+    const m = cloud(foam, Array.from({ length: 70 }, () => [srand() * 60 - 30, -2.15, -8 - srand() * 40, '#dff8ff']));
+    m.scale.y = 1; scene.add(m);
+    return m;
+  });
+  scene.userData.tick = t => {
+    for (const [i, m] of clouds.entries()) m.position.x = [-9, 7, 19][i] + Math.sin(t * 0.08 + i * 2) * 3;
+    for (const [i, m] of waves.entries()) { m.position.x = Math.sin(t * 0.5 + i * PI) * 0.8; m.position.y = Math.sin(t * 1.4 + i * PI) * 0.07; }
   };
   return scene;
 }
@@ -1884,7 +2108,7 @@ class Battle {
     this.gasMode = this.mode === 'showdown' || this.mode === 'ko';
     this.gasR = GAS_MAX; this.round = 1; this.wins = [0, 0]; this.breakT = 0; this.roundMsg = ''; this.botNo = 0;
     this.stats = { kills: 0, damage: 0 };
-    this.matchTime = { ko: 90, football: 210, canalma: 180 }[this.mode] || 150;
+    this.matchTime = { gems: 180, ko: 90, football: 210, canalma: 180 }[this.mode] || 150;
     if (sportModes(this.mode)) this.score = [0, 0];
     this.safes = [];
     this.matchLeft = this.matchTime; this.hold = false; this.gemT = 3;
@@ -1908,8 +2132,8 @@ class Battle {
   layout() {
     const out = [], add = (team, c, r) => out.push([team, c, r]);
     if (this.mode === 'gems') {
-      [9, 7, 11, 5, 13].forEach(r => add(0, 1, r));
-      [9, 7, 11, 5, 13].forEach(r => add(1, COLS - 2, ROWS - 1 - r));
+      [9, 7, 11, 5, 13].forEach(r => add(0, 3, r));
+      [9, 7, 11, 5, 13].forEach(r => add(1, COLS - 4, ROWS - 1 - r));
     } else if (this.mode === 'heist') {
       // sıra 9-da kasa durur, ona görə komandalar yanlarda doğulur
       [8, 7, 11, 5, 13].forEach(r => add(0, 1, r));
@@ -2799,9 +3023,9 @@ class Battle {
   updateMode(dt) {
     if (this.mode === 'gems') {
       this.gemT -= dt;
-      const total = this.pickups.length + this.fighters.reduce((a, f) => a + f.gems, 0);
-      if (this.gemT <= 0 && total < 29) {
-        this.gemT = 4;
+      const loose = this.pickups.filter(p => p.kind === 'gem').length;
+      if (this.gemT <= 0 && loose < 12) {
+        this.gemT = 7;
         const a = Math.random() * PI * 2, d = rand(1.6, 3.2);
         this.addPickup('gem', 0, 0, Math.cos(a) * d, Math.sin(a) * d);
       }
@@ -3983,13 +4207,13 @@ Object.assign(CHARS, {
 ORDER.push('bart', 'geao', 'bill', 'scrap', 'ronin');
 CHARS.loni.storm = modelStormLoni;
 CHARS.ronin.legend = () => modelRonin({ iron: '#2a2140', plate: '#f2b82e', joint: '#123a8c', trim: '#fff2b0', cloth: '#1d6fe0', eye: '#7dffea', blade: '#ffd95a' });
-/* əlavə (ikinci) kostyumlar: save[key] === true geyinilib, undefined — alınmayıb */
+/* əlavə kostyumlar: save[key] === true geyinilib, undefined — alınmayıb */
 const ALT_SKINS = {
-  foxlen: { key: 'santa', price: 0 },
-  loni: { key: 'storm', name: 'İldırım Loni', price: 149 },
-  ronin: { key: 'legend', name: 'Roki Əfsanə Ronin' }
+  addi: [{ key: 'corsairA', view: 'corsair', name: 'Korsan Addi', price: 69 }],
+  foxlen: [{ key: 'santa', view: 'santa', name: 'Santa Foxlen', price: 79 }, { key: 'corsairF', view: 'corsair', name: 'Korsan Foxlen', price: 69 }],
+  loni: [{ key: 'storm', view: 'storm', name: 'İldırım Loni', price: 149 }],
+  ronin: [{ key: 'legend', view: 'legend', name: 'Roki Əfsanə Ronin' }]
 };
-const SKIN_KEYS = Object.values(ALT_SKINS).map(a => a.key);
 
 /* =====================  Hücumlar  ===================== */
 const rangeMul = f => f.hyperT > 0 ? f.def.hyper.range ?? 1 : 1;
@@ -4187,3 +4411,96 @@ Object.assign(Battle.prototype, {
     return base.call(this, z, i, dt);
   };
 }
+
+/* =====================================================================
+   KORSAN KOSTYUMLARI: Korsan Addi və Korsan Foxlen
+   ===================================================================== */
+/* üçkünc korsan papağı + kəllə nişanı + qırmızı sarğı; y: alnın hündürlüyü */
+function tricorn(head, y, hat, gold = '#e0b04a') {
+  head.add(tor(0.41, 0.065), '#c7322f', { p: [0, y - 0.04, -0.02], r: [PI / 2 - 0.1, 0, 0] })
+    .add(lathe([[0.62, 0], [0.46, 0.02], [0.35, 0.16], [0.28, 0.37], [0.02, 0.41]], 3, PI), hat, { p: [0, y + 0.03, -0.04], s: [1.16, 1, 1.05] })
+    .add(tor(0.67, 0.035), gold, { p: [0, y + 0.06, -0.04], r: [PI / 2, 0, PI / 2], s: [0.98, 0.9, 1], ...SHINY })
+    .add(sph(0.07), '#f3efe4', { p: [0, y + 0.23, 0.28], s: [1, 1, 0.5] });
+  for (const s of [-1, 1]) head.bone([-0.1 * s, y + 0.12, 0.3], [0.1 * s, y + 0.22, 0.3], 0.02, 0.02, gold, { line: false });
+  head.tube([[0.36, y - 0.08, -0.2], [0.52, y - 0.22, -0.28], [0.56, y - 0.42, -0.3]], [0.05, 0.07, 0.01], '#c7322f', { flat: 0.3 });
+}
+/* gözlük sarğısı (x: gözün mərkəzi) */
+function eyepatch(head, x, y, z) {
+  head.add(sph(0.12), '#1c1a1e', { p: [x, y, z + 0.03], s: [1, 0.95, 0.45] })
+    .tube([[x * 2.4, y - 0.02, z - 0.16], [x, y + 0.08, z + 0.05], [-x * 0.4, y + 0.16, z + 0.04], [-x * 2.2, y + 0.18, z - 0.2]], [0.014, 0.016, 0.015, 0.012], '#1c1a1e', { line: false });
+}
+
+function modelPirateAddi() {
+  const skin = '#d5946a', skinD = '#bd7c55', hair = '#34201a', navy = '#27477a', navyD = '#1c335c', gold = '#f0bc45', red = '#c7322f', white = '#f4efe2', leather = '#86502c';
+  const legs = legsPair({ hip: 0.78, x: 0.17, thigh: navyD, shin: '#5a321c', boot: '#5a321c' });
+  for (const [k, s] of [['legR', -1], ['legL', 1]]) legs[k].add(tor(0.125, 0.035), leather, { p: [s * 0.25, 0.43, 0.02], r: [PI / 2, 0, 0] }).add(rbox(0.08, 0.06, 0.04, 0.01), gold, { p: [s * 0.27, 0.28, 0.13], ...SHINY });
+  const torso = new Part([0, 0.85, 0]);
+  torso.add(sph(0.25), navyD, { p: [0, 0.8, 0], s: [1.08, 0.8, 0.9] })
+    .add(lathe([[0.24, 0.82], [0.25, 1.0], [0.29, 1.2], [0.23, 1.34], [0.09, 1.4]]), white, { s: [1, 1, 0.9] })
+    .add(lathe([[0.3, 0.72], [0.28, 0.94], [0.31, 1.2], [0.26, 1.35], [0.14, 1.41]], 30, 0.5, PI * 2 - 1.0), navy, { s: [1, 1, 0.93] })
+    .add(cyl(0.285, 0.29, 0.15, 22), red, { p: [0, 0.89, 0], s: [1.02, 1, 0.94] })
+    .add(tor(0.29, 0.035), leather, { p: [0, 0.89, 0], r: [PI / 2, 0, 0], s: [1.03, 0.95, 1] })
+    .add(rbox(0.14, 0.11, 0.05, 0.02), gold, { p: [0, 0.89, 0.29], ...SHINY })
+    .add(rbox(0.16, 0.18, 0.09, 0.04), leather, { p: [0.29, 0.76, 0.17], r: [0, 0.9, 0] })
+    .tube([[-0.25, 1.33, 0.13], [-0.03, 1.15, 0.3], [0.24, 0.96, 0.23]], [0.04, 0.043, 0.04], leather)
+    .tube([[-0.2, 0.86, 0.22], [-0.28, 0.66, 0.26], [-0.26, 0.48, 0.24]], [0.05, 0.08, 0.06], red, { flat: 0.3 });
+  for (const y of [1.28, 1.2]) torso.add(tor(0.2, 0.018, PI * 0.4), '#3f78b5', { p: [0, y, 0.06], r: [PI / 2, 0, PI * 0.3], line: false });
+  for (const s of [-1, 1]) {
+    for (const y of [1.18, 1.07, 0.99]) torso.ball([s * 0.15, y, 0.27], 0.028, gold, SHINY);
+    // çiyin nişanı (epolet)
+    torso.add(cyl(0.16, 0.16, 0.05, 14), gold, { p: [s * 0.33, 1.4, 0], r: [0, 0, -s * 0.25], ...SHINY });
+    for (let i = 0; i < 5; i++) torso.bone([s * (0.37 + i * 0.022), 1.37, -0.08 + i * 0.04], [s * (0.43 + i * 0.022), 1.27, -0.08 + i * 0.04], 0.018, 0.014, gold, { line: false });
+  }
+  const cape = new Part([0, 1.34, -0.2]);
+  cape.tube([[0, 1.36, -0.22], [0.04, 1.02, -0.36], [0.1, 0.68, -0.42], [0.14, 0.46, -0.44]], [0.24, 0.34, 0.4, 0.38], navy, { flat: 0.14, up: [0, 0, 1] })
+    .tube([[-0.22, 1.3, -0.26], [-0.3, 0.9, -0.42], [-0.28, 0.48, -0.47]], [0.018, 0.02, 0.018], gold, { line: false });
+
+  const head = new Part([0, 1.45, 0]);
+  head.add(cyl(0.11, 0.13, 0.18, 14), skinD, { p: [0, 1.47, 0] })
+    .add(sph(0.43, 28, 22), skin, { p: [0, 1.9, 0], s: [1, 0.98, 0.93] })
+    .eye(0.16, 1.9, 0.345, 0.115, '#4d2510')
+    .tube([[-0.31, 2.04, 0.32], [-0.18, 2.08, 0.39], [-0.06, 2.05, 0.41]], [0.022, 0.038, 0.028], hair, { line: false })
+    .tube([[0.31, 2.04, 0.32], [0.18, 2.08, 0.39], [0.06, 2.05, 0.41]], [0.022, 0.038, 0.028], hair, { line: false })
+    .add(sph(0.05), skinD, { p: [0, 1.795, 0.41], s: [1.1, 0.85, 0.85], line: false })
+    .smile([0.02, 1.74, 0.385], 0.1, 0.016, '#7b3426', false, PI * 0.65);
+  eyepatch(head, -0.16, 1.9, 0.37);
+  for (const s of [-1, 1]) {
+    head.add(sph(0.09), skin, { p: [s * 0.43, 1.86, 0], s: [0.6, 1, 0.85] })
+      .bone([s * 0.22, 1.77, 0.34], [s * 0.3, 1.72, 0.3], 0.012, 0.012, '#a23a2a', { line: false });
+    for (const [x, y, z, r] of [[0.4, 2.06, 0.08, 0.11], [0.43, 1.92, -0.08, 0.12], [0.37, 1.76, -0.17, 0.11], [0.2, 1.72, -0.3, 0.13], [0.24, 2.0, -0.33, 0.16]]) head.ball([s * x, y, z], r, hair);
+  }
+  head.ball([0, 1.9, -0.32], 0.2, hair).tube([[-0.3, 2.12, 0.3], [-0.12, 2.14, 0.4], [0.02, 2.07, 0.43]], [0.06, 0.055, 0.015], hair);
+  tricorn(head, 2.17, navy);
+
+  const [armR, hR] = armPart(-1, { upper: white, lower: navy, hand: skin, el: [0.54, 1.08, 0.04], hd: [0.62, 0.94, 0.24] });
+  armR.add(tor(0.085, 0.03), gold, { p: [hR[0] + 0.03, hR[1] + 0.05, hR[2] - 0.08], r: [PI / 2, 0, 0], ...SHINY })
+    // lövbərli əyri qılınc
+    .bone([-0.58, 0.97, 0.16], [-0.68, 0.89, 0.31], 0.04, 0.04, leather)
+    .bone([-0.62, 0.8, 0.35], [-0.76, 0.98, 0.29], 0.032, 0.032, gold, SHINY)
+    .tube([[-0.7, 0.86, 0.33], [-0.9, 0.7, 0.5], [-1.1, 0.6, 0.66], [-1.28, 0.62, 0.78], [-1.42, 0.78, 0.86]], [0.065, 0.085, 0.12, 0.13, 0.005], '#cfd8e2', { kind: 'shiny', flat: 0.16, up: [0, 1, 0], seg: 36 })
+    .add(tor(0.06, 0.016), gold, { p: [-1.06, 0.66, 0.68], r: [0.9, 0.5, 0], ...SHINY })
+    .bone([-1.06, 0.62, 0.69], [-1.16, 0.55, 0.75], 0.018, 0.018, gold, SHINY);
+  const [armL] = armPart(1, { upper: white, lower: navy, hand: skin, el: [0.61, 1.12, -0.03], hd: [0.38, 0.96, 0.16] });
+  for (const [a, s] of [[armR, -1], [armL, 1]]) for (const y of [1.24, 1.17]) a.add(tor(0.105, 0.02), '#3f78b5', { p: [s * (0.31 + (1.3 - y) * 1.0), y, 0.02], r: [PI / 2, s * 0.7, 0], line: false });
+  return { torso, head, armL, armR, ...legs, tail: cape };
+}
+
+function modelPirateFoxlen(c) {
+  const navy = '#2c4a72', red = '#c7322f', gold = '#e0b04a', white = '#f4efe2', brown = '#3f2a1c';
+  const P = modelFoxlen({ ...c, pirate: true, tunic: navy, tunicL: white });
+  tricorn(P.head, 2.19, '#3a2a24');
+  eyepatch(P.head, 0.165, 1.94, 0.35);
+  P.head.add(tor(0.05, 0.012), gold, { p: [-0.43, 2.32, -0.02], ...SHINY });
+  P.torso.add(cyl(0.285, 0.29, 0.13, 20), red, { p: [0, 0.9, 0], s: [1.04, 1, 1.02] })
+    .add(rbox(0.15, 0.12, 0.05, 0.02), gold, { p: [0, 0.92, 0.33], ...SHINY })
+    .add(sph(0.032), '#f3efe4', { p: [0, 0.93, 0.36], s: [1, 1, 0.5] })
+    .tube([[0.22, 0.88, 0.22], [0.31, 0.68, 0.27], [0.34, 0.48, 0.24]], [0.05, 0.085, 0.065], red, { flat: 0.3 });
+  for (const s of [-1, 1]) {
+    for (const y of [1.2, 1.09]) P.torso.ball([s * 0.17, y, 0.28], 0.026, gold, SHINY);
+    P.torso.tube([[s * 0.2, 1.34, 0.18], [s * 0.2, 1.05, 0.27], [s * 0.29, 0.66, 0.22]], [0.016, 0.016, 0.016], gold, { ...SHINY, line: false });
+  }
+  for (const [k, x] of [['legR', -1], ['legL', 1]]) P[k].bone([x * 0.16, 0.76, 0], [x * 0.31, 0.47, 0.07], 0.155, 0.125, brown);
+  return P;
+}
+CHARS.addi.corsair = modelPirateAddi;
+CHARS.foxlen.corsair = modelPirateFoxlen;

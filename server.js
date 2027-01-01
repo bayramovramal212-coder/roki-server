@@ -40,7 +40,7 @@ const num = (v, lo, hi, d = 0) => Number.isFinite(+v) ? Math.max(lo, Math.min(hi
 const send = (ws, data) => { if (ws?.readyState === 1) ws.send(JSON.stringify(data)); };
 const isId = id => typeof id === 'string' && /^[ABCDEFGHJKLMNPQRSTUVWXYZ2-9]{10}$/.test(id);
 const online = new Map();   // id -> ws
-const skinVal = v => ['santa', 'storm', 'legend'].includes(v) ? v : !!v;
+const skinVal = v => ['santa', 'storm', 'legend', 'corsair'].includes(v) ? v : !!v;
 const profile = p => ({
   name: text(p.name, 14) || 'Oyunçu', icon: text(p.icon, 2), trophies: num(p.trophies, 0, 1e6),
   brawler: Object.hasOwn(CHARACTERS, p.brawler) ? p.brawler : 'addi', level: Math.round(num(p.level, 1, 11, 1)), skin: skinVal(p.skin)
