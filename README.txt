@@ -12,7 +12,7 @@ A) PULSUZ İNTERNETDƏ (Render.com)
    (oyunda PLAY → Onlayn → ünvanı yaz → QOŞUL)
 
 Pulsuz planda bilməli olduqların (Render sənədləri, 2026-12-31):
-- 15 dəqiqə heç kim yazmasa server yatır; ilk giriş təxminən 1 dəqiqə çəkir.
+- Server özünü 10 dəqiqədən bir oyaq saxlayır (RENDER_EXTERNAL_URL); yenidən başlayanda ilk giriş təxminən 1 dəqiqə çəkə bilər.
 - Server yatanda/yenidən başlayanda diskdəki məlumat silinir: gözləyən dost istəkləri itir.
   Dost siyahısı telefonda saxlanır, itmir.
 

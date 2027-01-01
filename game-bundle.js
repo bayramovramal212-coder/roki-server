@@ -856,7 +856,7 @@ function createFighterModel(id, useSkin = false, outline = 0.026) {
   const def = CHARS[id];
   const pal = useSkin === true ? { ...def.pal, ...def.skin.pal } : def.pal;
   const mats = makeMaterials();
-  const parts = useSkin === 'santa' ? def.santa(pal) : def.build(pal);
+  const parts = typeof useSkin === 'string' && def[useSkin] ? def[useSkin](pal) : def.build(pal);
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   const p = {};
@@ -1219,7 +1219,7 @@ const trophyDelta = (mode, result, rank) => mode === 'showdown' ? SHOWDOWN_CUPS[
 /* hər karakterin öz rankı: [0;150] → 5, (150;300] → 10, 300-dən yuxarı → 15 */
 const rankOf = cups => cups <= 150 ? 5 : cups <= 300 ? 10 : 15;
 
-const ROAD_MAX = 5000;
+const ROAD_MAX = 10000;
 const chestR = (k, n = 1) => ({ chest: k, n });
 const ROAD = [
   [10, chestR('savas')], [25, chestR('tas')], [50, { char: 'moki' }], [75, chestR('tas')], [80, chestR('savas')],
@@ -1230,7 +1230,13 @@ const ROAD = [
   [1100, chestR('savas')], [1200, { gems: 30 }], [1350, chestR('tas')], [1400, chestR('savas')], [1550, { gold: 500 }],
   [1600, { chest: 'savas', n: 1, gold: 500 }], [1750, { gems: 25 }], [1800, { gold: 1000 }], [1950, { gems: 100 }], [2150, { gold: 500 }],
   [2500, chestR('savas')], [2750, chestR('tas')], [3000, { gold: 1000 }], [3250, chestR('ultra')], [4000, { gold: 5000 }],
-  [4500, chestR('savas', 3)], [4750, chestR('ultra')], [5000, chestR('ultra', 3)]
+  [4500, chestR('savas', 3)], [4750, chestR('ultra')], [5000, chestR('ultra', 3)],
+  [5075, chestR('savas')], [5100, { gems: 100 }], [5200, { chest: 'ultra', n: 1, gold: 100000 }], [5375, { gems: 1000 }],
+  [5400, chestR('ultra', 3)], [5450, chestR('savas')], [5475, chestR('tas')], [5500, { gold: 1000 }], [5575, chestR('tas')],
+  [5600, chestR('savas')], [5700, { char: 'bill' }], [5850, chestR('savas')], [5900, { icon: true }], [6000, { gold: 10000 }],
+  [6300, { rnd: 'gems' }], [6500, chestR('ultra')], [6700, chestR('savas')], [7000, { gold: 1000 }], [7500, chestR('ultra')],
+  [7800, { gold: 100 }], [8000, chestR('savas', 3)], [8500, { rnd: 'goldchest' }], [8750, chestR('ultra')], [8900, { gold: 1000 }],
+  [9000, { char: 'geao' }], [9500, { rnd: 'chest' }], [10000, { char: 'scrap' }]
 ];
 
 /* ---------- səviyyə qaydaları və hiperşarjlar ---------- */
@@ -1284,7 +1290,7 @@ const ultraCharChance = () => ULTRA_CHAR_BASE * (1 + Math.min((save.ultraPity ||
 const RARITY_WEIGHT = { 'NADİR': 0.30, 'ENDER': 0.22, 'EFSANEVİ': 0.11 * 1.5 };
 /* bağlı karakterlər arasında hər birinin payı: çəki karakterin öz nadirliyinə görədir */
 function charOdds() {
-  const locked = ORDER.filter(id => !isUnlocked(id));
+  const locked = ORDER.filter(id => !isUnlocked(id) && !CHARS[id].passOnly); // Ronin yalnız Roki Pass-dan
   const total = locked.reduce((a, id) => a + RARITY_WEIGHT[CHARS[id].rarity], 0);
   return locked.map(id => [id, RARITY_WEIGHT[CHARS[id].rarity] / total]);
 }
@@ -1550,144 +1556,32 @@ function buildArena(mode, flip) {
 
 /* yeni il lobbisi: qarlı kolizey, bəzəkli yolka, girlyandalar, qar və atəşfəşanlıq */
 function buildMenuScene() {
-  _seed = 5;
   const scene = new THREE.Scene(), mats = makeMaterials();
   addLights(scene, false);
-  try { // gecə səması
-    const cv = document.createElement('canvas'); cv.width = 4; cv.height = 256;
-    const g = cv.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
-    gr.addColorStop(0, '#111a4a'); gr.addColorStop(0.3, '#2b2f7a'); gr.addColorStop(0.55, '#6a5aa8'); gr.addColorStop(1, '#8f86c4');
-    g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
-    const sky = new THREE.CanvasTexture(cv); sky.colorSpace = THREE.SRGBColorSpace;
-    scene.background = sky;
-  } catch (e) { scene.background = new THREE.Color('#2b2f7a'); }
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshToonMaterial({ color: '#dfeaff', gradientMap: toonRamp() }));
-  floor.rotation.x = -PI / 2; floor.position.y = -0.32; scene.add(floor);
-
+  // gəmi göyərtəsi: arxa fon şəkli ekranı kəsilərək doldurur
+  scene.background = new THREE.Color('#2a6f9e');
+  let deck = null;
+  const img = new Image();
+  img.onload = () => {
+    deck = new THREE.CanvasTexture(img); deck.colorSpace = THREE.SRGBColorSpace;
+    deck.needsUpdate = true; scene.background = deck;
+  };
+  img.src = ASSETS.deck;
   scene.add(staticGroup(mats, p => {
-    p.add(cyl(1.62, 1.74, 0.26, 40), '#8f96a8', { p: [0, -0.19, 0] })
-      .add(cyl(1.45, 1.5, 0.1, 40), '#b9bfcc', { p: [0, -0.06, 0] })
-      .add(tor(0.95, 0.018), '#7d8496', { p: [0, -0.008, 0], r: [PI / 2, 0, 0], line: false })
-      .add(tor(1.62, 0.09), '#ffffff', { p: [0, -0.07, 0], r: [PI / 2, 0, 0], line: false });
+    p.add(cyl(1.62, 1.74, 0.26, 40), '#7a4a24', { p: [0, -0.19, 0] })
+      .add(cyl(1.45, 1.5, 0.1, 40), '#a8703a', { p: [0, -0.06, 0] })
+      .add(tor(0.95, 0.03), '#f2c24a', { p: [0, -0.008, 0], r: [PI / 2, 0, 0], kind: 'shiny', line: false })
+      .add(tor(1.62, 0.09), '#f2c24a', { p: [0, -0.07, 0], r: [PI / 2, 0, 0], kind: 'shiny', line: false });
     for (let i = 0; i < 12; i++) {
       const a = i / 12 * PI * 2;
-      p.bone([Math.sin(a) * 0.95, -0.008, Math.cos(a) * 0.95], [Math.sin(a) * 1.44, -0.008, Math.cos(a) * 1.44], 0.012, 0.012, '#7d8496', { line: false });
+      p.bone([Math.sin(a) * 0.95, -0.008, Math.cos(a) * 0.95], [Math.sin(a) * 1.44, -0.008, Math.cos(a) * 1.44], 0.012, 0.012, '#6a3d1c', { line: false });
     }
   }, 0.03));
-
-  const bulbs = [];
-  scene.add(staticGroup(mats, p => {
-    const at = (R, a, y) => [Math.sin(a) * R, y, 3 - Math.cos(a) * R];
-    const ring = (R, y, h, d, col, n, span) => {
-      const w = 2 * R * span / n + 0.02;
-      for (let i = 0; i <= n; i++) { const a = -span + i / n * span * 2; p.add(rbox(w, h, d, 0.07), col, { p: at(R, a, y), r: [0, -a, 0] }); }
-    };
-    ring(12.2, 0.2, 1.0, 1, '#a89c94', 26, 1.45);
-    ring(12.2, 0.74, 0.14, 1.15, '#f4f8ff', 26, 1.45);
-    ring(13.4, 1.0, 1.1, 1, '#998e8a', 26, 1.45);
-    ring(13.4, 1.6, 0.14, 1.15, '#f4f8ff', 26, 1.45);
-    ring(14.8, 2.1, 2.0, 1, '#b3a59a', 24, 1.45);
-    ring(14.8, 3.18, 0.2, 1.2, '#f4f8ff', 24, 1.45);
-    for (let i = -11; i <= 11; i += 2) { // tağlar
-      const a = i / 12 * 1.45, arch = cyl(0.55, 0.55, 0.1, 18);
-      arch.rotateX(PI / 2);
-      p.add(arch, '#4b4468', { p: at(14.27, a, 2.45), r: [0, -a, 0], line: false })
-        .add(rbox(1.1, 0.95, 0.1, 0.02), '#4b4468', { p: at(14.27, a, 1.98), r: [0, -a, 0], line: false });
-    }
-    for (let i = 0; i <= 26; i++) { // buz salxımları
-      const a = -1.45 + i / 26 * 2.9;
-      for (const o of [-0.3, 0.25]) p.add(cone(0.07, 0.3 + srand() * 0.3, 5), '#cfeaff', { p: at(12.72, a + o * 0.08, 0.55), r: [PI, 0, 0], line: false });
-    }
-    // girlyanda: yaşıl budaq + rəngli lampalar
-    const glow = ['#ff5a52', '#ffd23f', '#4fe07a', '#53b8ff', '#ff8ad8'];
-    let prev = null;
-    for (let i = 0; i <= 84; i++) {
-      const a = -1.45 + i / 84 * 2.9, q = at(13.95, a, 3.0 - Math.abs(Math.sin(i / 12 * PI)) * 0.5);
-      if (prev) p.bone(prev, q, 0.1, 0.1, '#1f6b3a', { line: false });
-      if (i % 2) bulbs.push([q[0], q[1] - 0.14, q[2] + 0.1, glow[(i >> 1) % glow.length]]);
-      if (i % 12 === 0) p.add(sph(0.17), '#d8332f', { p: [q[0], q[1], q[2] + 0.12], s: [1.4, 0.8, 0.6] });
-      prev = q;
-    }
-    // bayraqlar
-    for (const [x, col] of [[-6.4, '#c73a33'], [6.6, '#2f8f4e'], [-9.6, '#2f8f4e'], [9.8, '#c73a33']]) {
-      const z = 3 - Math.sqrt(11.6 * 11.6 - x * x), ry = -Math.asin(x / 11.6);
-      p.add(rbox(1.3, 1.9, 0.1, 0.05), col, { p: [x, 1.6, z], r: [0, ry, 0] })
-        .add(cone(0.66, 0.5, 4), col, { p: [x, 0.42, z], r: [PI, ry, 0], s: [1.4, 1, 0.08] })
-        .add(rbox(1.56, 0.14, 0.18, 0.05), '#f2c24a', { p: [x, 2.6, z], r: [0, ry, 0] })
-        .add(rbox(1.66, 0.16, 0.24, 0.07), '#ffffff', { p: [x, 2.72, z], r: [0, ry, 0], line: false })
-        .add(new THREE.OctahedronGeometry(0.3), '#ffd23f', { p: [x, 1.6, z + 0.14], s: [1, 1, 0.3], kind: 'shiny' });
-    }
-    // qar topaları və kiçik şam ağacları
-    for (const [x, z, s] of [[-5.6, -3.4, 1.1], [-7.6, -5.2, 1.4], [-3.9, -6.6, 0.9], [7.6, -4.4, 1.2], [5.9, -6.8, 1], [-9.4, -1.6, 1], [9.6, -1.4, 0.9]]) {
-      p.add(cyl(0.1 * s, 0.13 * s, 0.4 * s, 8), '#6b4327', { p: [x, -0.15 * s, z] });
-      for (let k = 0; k < 3; k++) {
-        const r = (0.75 - k * 0.18) * s, y = (0.3 + k * 0.45) * s;
-        p.add(cone(r, 0.75 * s, 10), '#23704a', { p: [x, y, z] })
-          .add(cone(r * 0.5, 0.3 * s, 10), '#ffffff', { p: [x, y + 0.25 * s, z], line: false });
-      }
-    }
-    for (let i = 0; i < 26; i++) {
-      const s = i % 2 ? 1 : -1, b = [s * (2.4 + srand() * 7), -0.34, -0.8 - srand() * 7];
-      p.add(sph(0.25 + srand() * 0.4), '#f4f8ff', { p: b, s: [1.5, 0.45, 1], line: false });
-    }
-    // böyük yeni il ağacı və hədiyyələr
-    const tx = 3.3, tz = -3.6;
-    p.add(cyl(0.22, 0.28, 0.6, 10), '#6b4327', { p: [tx, 0, tz] });
-    const tiers = [[1.35, 0.85], [1.12, 1.55], [0.86, 2.2], [0.6, 2.8]];
-    const orn = ['#e8413c', '#3f8ff0', '#ffd23f', '#c058e0'];
-    for (const [k, [r, y]] of tiers.entries()) {
-      p.add(cone(r, 1.05, 16), '#1f7a46', { p: [tx, y, tz] })
-        .add(tor(r * 0.93, 0.05), '#ffffff', { p: [tx, y - 0.5, tz], r: [PI / 2, 0, 0], line: false })
-        .add(tor(r * 0.6, 0.045), '#ffcf3a', { p: [tx, y - 0.15, tz], r: [PI / 2 + 0.16, 0.1, 0], kind: 'shiny', line: false });
-      for (let i = 0; i < 6 - k; i++) {
-        const a = -1.3 + i * 2.6 / (5 - k) + k * 0.2, rr = r * 0.82;
-        p.add(sph(0.11), orn[(i + k) % 4], { p: [tx + Math.sin(a) * rr, y - 0.34, tz + Math.cos(a) * rr], kind: 'shiny' });
-        bulbs.push([tx + Math.sin(a + 0.3) * r * 0.66, y - 0.08, tz + Math.cos(a + 0.3) * r * 0.66, glow[(i + k * 2) % glow.length]]);
-      }
-    }
-    for (let i = 0; i < 2; i++) p.add(new THREE.OctahedronGeometry(0.3), '#ffd23f', { p: [tx, 3.55, tz], r: [0, 0, i * PI / 4], s: [1, 1, 0.35], kind: 'glow' });
-    giftBox(p, [tx - 1.25, -0.07, tz + 0.7], 0.5, '#d8332f');
-    giftBox(p, [tx - 0.55, -0.12, tz + 1.3], 0.4, '#2f7fd8', '#ffffff');
-    giftBox(p, [tx + 1.2, -0.1, tz + 0.9], 0.44, '#2f9f55');
-  }, 0.03));
-
-  // yanıb-sönən lampalar, qar və atəşfəşanlıq: telefonda yüngül olsun deyə birləşdirilmiş həndəsə
-  const lit = new THREE.MeshBasicMaterial({ vertexColors: true });
-  const cloud = (geo, list) => new THREE.Mesh(mergeGeo(list.map(([x, y, z, c]) => ({ g: geo.clone().translate(x, y, z), c: new THREE.Color(c) }))), lit);
-  const ball = sph(0.085, 7, 5);
-  const groups = [0, 1].map(k => cloud(ball, bulbs.filter((_, i) => i % 2 === k)));
-  scene.add(...groups);
-  const flake = sph(0.035, 5, 3), H = 7.3;
-  const snow = [0.34, 0.52, 0.74].map(v => {
-    const g = new THREE.Group(), list = Array.from({ length: 34 }, () => [srand() * 20 - 10, srand() * H, 3 - srand() * 12, '#ffffff']);
-    const a = cloud(flake, list), b = new THREE.Mesh(a.geometry, lit);
-    b.position.y = H; g.add(a, b); scene.add(g);
-    return { g, v, y: srand() * H };
-  });
-  const dot = sph(0.09, 5, 4);
-  const works = [[-6.5, 4.6, '#ffd27a'], [-2.6, 5.3, '#6fd6ff'], [2, 4.8, '#ff8a6a'], [6.8, 5, '#d58bff']].map(([x, y, c], i) => {
-    const m = cloud(dot, Array.from({ length: 22 }, (_, k) => {
-      const a = k / 22 * PI * 2, r = k % 2 ? 1.25 : 0.8;
-      return [Math.cos(a) * r, Math.sin(a) * r, 0, c];
-    }));
-    m.position.set(x, y, -12.5);
-    scene.add(m);
-    return { m, y, off: i * 0.7 };
-  });
-  scene.userData.tick = (t, dt) => {
-    for (const [i, s] of snow.entries()) {
-      s.y = (s.y + s.v * dt) % H;
-      s.g.position.set(Math.sin(t * 0.7 + i * 2) * 0.25, -0.3 - s.y, 0);
-    }
-    groups[0].visible = Math.sin(t * 2.4) > -0.6; groups[1].visible = Math.sin(t * 2.4) < 0.6;
-    for (const w of works) {
-      const k = ((t + w.off) % 2.8) / 1.5;
-      w.m.visible = k < 1;
-      if (k >= 1) continue;
-      const e = 0.15 + 0.85 * (1 - (1 - k) * (1 - k)), fade = k > 0.7 ? 1 - (k - 0.7) * 2.5 : 1;
-      w.m.scale.setScalar(e * fade);
-      w.m.position.y = w.y - k * k * 0.35;
-    }
+  scene.userData.tick = () => {
+    if (!deck) return;
+    const k = (innerWidth / innerHeight) / (img.width / img.height);
+    deck.repeat.set(Math.min(1, k), Math.min(1, 1 / k));
+    deck.offset.set((1 - deck.repeat.x) / 2, (1 - deck.repeat.y) / 2);
   };
   return scene;
 }
@@ -2171,6 +2065,7 @@ class Battle {
   canSee(v, t) {
     if (!t.alive) return false;
     if (v.team === t.team) return true;
+    if (t.stealthT > 0) return Math.hypot(v.x - t.x, v.z - t.z) < 1.8;
     return !this.inBush(t) || Math.hypot(v.x - t.x, v.z - t.z) < 3 || this.time - t.revealT < 0.9;
   }
   enemiesOf(f) { return this.fighters.filter(e => e.team !== f.team && e.alive); }
@@ -2195,10 +2090,10 @@ class Battle {
   /* ---------- hücumlar ---------- */
   attack(f, ax, az, dist) {
     if (this.ball?.carrier === f) return this.kick(f, ax, az, false);
-    if (!f.alive || f.ammo < 1 || f.cool > 0 || f.dash || f.spin > 0 || this.intro > 0) return false;
+    if (!f.alive || f.ammo < 1 || f.cool > 0 || f.dash || f.spin > 0 || f.stunT > 0 || this.intro > 0) return false;
     const l = Math.hypot(ax, az) || 1; ax /= l; az /= l;
     f.ammo--; f.yaw = Math.atan2(ax, az); f.face = 0.45;
-    f.revealT = f.lastCombat = this.time;
+    f.revealT = f.lastCombat = this.time; f.stealthT = 0;
     const id = f.id;
     const anim = d => { f.anim = { t: 0, dur: d }; };
     const alive = fn => () => { if (f.alive) fn(); };
@@ -2235,6 +2130,7 @@ class Battle {
         this.later(0.16, alive(() => { this.melee(f, ax, az, 2.6, 1.2, 700); this.spark(f.x + ax * 1.3, 1.0, f.z + az * 1.3, '#ffd23f', 8); }));
       } };
     }
+    f.def.atk?.call(this, f, ax, az, anim, alive);
     this.sfx?.(isMelee(f.def) ? 'swing' : 'shot', f);
     return true;
   }
@@ -2244,9 +2140,10 @@ class Battle {
       if (f.super < 1 || !this.kick(f, ax, az, true)) return false;
       f.super = 0; return true;
     }
-    if (!f.alive || f.super < 1 || f.dash || f.spin > 0 || this.intro > 0) return false;
+    if (!f.alive || f.super < 1 || f.dash || f.spin > 0 || f.stunT > 0 || this.intro > 0) return false;
     const l = Math.hypot(ax, az) || 1; ax /= l; az /= l;
-    f.super = 0; f.yaw = Math.atan2(ax, az); f.face = 0.6; f.revealT = f.lastCombat = this.time;
+    f.super = 0; f.yaw = Math.atan2(ax, az); f.face = 0.6; f.revealT = f.lastCombat = this.time; f.stealthT = 0;
+    f.def.supr?.call(this, f, ax, az, tx, tz);
     const alive = fn => () => { if (f.alive) fn(); };
     this.floater('SÜPER!', 'super', f.x, f.z, 3.4);
     this.sfx?.('super', f);
@@ -2316,6 +2213,13 @@ class Battle {
     if (kind === 'carrot') {
       add(cone(0.19, 0.7, 8), '#ff8a1f', 0, PI / 2);
       add(cone(0.14, 0.28, 5), '#4cc23a', -0.45, -PI / 2);
+    } else if (kind === 'scrap') {
+      add(new THREE.OctahedronGeometry(0.19), '#d9e0ea'); add(tor(0.15, 0.04), '#ffd23f', -0.18);
+    } else if (kind === 'powder') {
+      add(sph(0.24, 10, 8), '#2c2a33'); add(cone(0.2, 0.6, 7), '#ff8a1f', -0.36, -PI / 2); add(sph(0.11, 8, 6), '#ffd54a', -0.2);
+      speed = f.def.proj; radius = 0.75;
+    } else if (kind === 'arc') {
+      add(new THREE.OctahedronGeometry(0.25), '#8ff7ff'); add(tor(0.3, 0.04), '#ffffff'); add(cone(0.14, 0.6, 5), '#3fc8ff', -0.4, -PI / 2);
     } else if (kind === 'bullet') {
       add(sph(0.15, 8, 6), '#ffd54a');
       add(cone(0.12, 0.55, 6), '#ff9d2e', -0.3, -PI / 2);
@@ -2431,7 +2335,8 @@ class Battle {
       l.g.rotation.x = k * 11;
       if (k < 1) continue;
       this.scene.remove(l.g); this.lobs.splice(i, 1);
-      this.burst(l.f, l.x1, l.z1, l.radius, l.dmg, 0.35, l.color);
+      this.burst(l.f, l.x1, l.z1, l.radius, l.dmg, l.knock ?? 0.35, l.color);
+      if (l.burn) this.addBurn(l.f, l.x1, l.z1, l.radius, l.burn, 2.5);
       this.spark(l.x1, 0.5, l.z1, l.color, 10);
       if (this.over) return;
     }
@@ -2669,7 +2574,7 @@ class Battle {
     this.shots.length = 0; this.lobs.length = 0; this.zones.length = 0; this.pickups.length = 0; this.timers.length = 0;
     for (const f of this.fighters) {
       this.endHyper(f); this.dropShield(f); f.slowK = 0;
-      Object.assign(f, { alive: true, hp: f.maxHp, x: f.sx, z: f.sz, y: 0, ix: 0, iz: 0, ammo: 3, reloadP: 0, cool: 0, gadget: 3, gadgetCd: 0, slowT: 0, slipT: 0, spinV: 0, dash: null, spin: 0, anim: null, deadT: 0, respawn: 0, lastCombat: -9, yaw: f.sx < 0 ? PI / 2 : -PI / 2 });
+      Object.assign(f, { alive: true, hp: f.maxHp, x: f.sx, z: f.sz, y: 0, ix: 0, iz: 0, ammo: 3, reloadP: 0, cool: 0, gadget: 3, gadgetCd: 0, stunT: 0, stealthT: 0, boostT: 0, nextBonus: 0, slowT: 0, slipT: 0, spinV: 0, dash: null, spin: 0, anim: null, deadT: 0, respawn: 0, lastCombat: -9, yaw: f.sx < 0 ? PI / 2 : -PI / 2 });
       f.model.root.rotation.set(0, f.yaw, 0); f.model.root.position.set(0, 0, 0);
       f.holder.visible = true;
       if (f.bot) Object.assign(f.bot, { path: [], state: 'hold', bb: {}, goal: null, roam: null, nextFire: 0 });
@@ -2721,11 +2626,18 @@ class Battle {
     this.updateBushes();
   }
 
+  stepTimers(f, dt) {
+    f.stunT = Math.max(0, (f.stunT || 0) - dt);
+    f.stealthT = Math.max(0, (f.stealthT || 0) - dt);
+    f.boostT = Math.max(0, (f.boostT || 0) - dt);
+    if (f.buffT > 0 && (f.buffT -= dt) <= 0) { f.dmgMul /= f.buffK; f.buffT = 0; }
+  }
   stepFighter(f, dt) {
     f.cool = Math.max(0, f.cool - dt);
     f.face = Math.max(0, f.face - dt);
     f.gadgetCd = Math.max(0, f.gadgetCd - dt);
     if (f.shield > 0 && (f.shieldT -= dt) <= 0) this.dropShield(f);
+    this.stepTimers(f, dt);
     f.slowT = Math.max(0, f.slowT - dt); if (!f.slowT) f.slowK = 0; f.slipT = Math.max(0, f.slipT - dt);
     if (f.hyperT > 0 && (f.hyperT -= dt) <= 0) this.endHyper(f);
     if (f.ammo < 3) { f.reloadP += dt / (f.def.reload * (f.hyperT > 0 ? f.def.hyper.reload ?? 1 : 1)); if (f.reloadP >= 1) { f.ammo++; f.reloadP = 0; } }
@@ -2742,6 +2654,7 @@ class Battle {
     } else {
       [mx, mz] = this.botStep(f, dt);
     }
+    if (f.stunT > 0) mx = mz = 0;
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
 
@@ -2765,7 +2678,7 @@ class Battle {
       }
       if (d.t <= 0) { f.dash = null; f.y = 0; d.end?.(); }
     } else {
-      const sp = f.speed * (f.spin > 0 ? 1.15 : 1) * (f.hyperT > 0 ? f.def.hyper.speed ?? 1 : 1) * (f.slowT > 0 ? f.slowK || 0.65 : 1);
+      const sp = f.speed * (f.boostT > 0 ? 1.35 : 1) * (f.spin > 0 ? 1.15 : 1) * (f.hyperT > 0 ? f.def.hyper.speed ?? 1 : 1) * (f.slowT > 0 ? f.slowK || 0.65 : 1);
       const wx = len > 0.05 ? mx * sp : 0, wz = len > 0.05 ? mz * sp : 0;
       // buz üstündə sürət tədricən dəyişir (sürüşmə)
       const grip = (this.mode === 'ko' && onIce(f.x, f.z)) || f.slipT > 0 ? Math.min(1, dt * 3.2) : 1;
@@ -2806,7 +2719,7 @@ class Battle {
     }
     f.ring.visible = true;
     f.holder.visible = f.isPlayer || this.canSee(this.player, f);
-    fadeModel(m, this.inBush(f) && f.team === this.player.team ? 0.62 : 1);
+    fadeModel(m, f.stealthT > 0 && f.team === this.player.team ? 0.4 : this.inBush(f) && f.team === this.player.team ? 0.62 : 1);
     let d = f.yaw - root.rotation.y;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     root.rotation.y += d * Math.min(1, dt * 18 || 1);
@@ -2828,7 +2741,9 @@ class Battle {
         const step = s.speed * dt / n;
         s.x += s.dx * step; s.z += s.dz * step; s.dist += step;
         const c = toCol(s.x), r = toRow(s.z), t = this.tile(c, r);
-        if (Math.abs(s.x) > HW || Math.abs(s.z) > HH) dead = true;
+        const cover = this.zones.find(z => z.kind === 'cover' && z.team !== s.owner.team && z.hp > 0 && Math.hypot(z.x - s.x, z.z - s.z) < z.radius);
+        if (cover && !s.thru) { cover.hp -= s.dmg; dead = true; this.spark(s.x, 1, s.z, '#cfd6e0', 4); }
+        else if (Math.abs(s.x) > HW || Math.abs(s.z) > HH) dead = true;
         else if (t === 'S') {
           const safe = this.safes.find(o => o.c === c && o.r === r);
           if (safe && safe.team !== s.owner.team && !s.hit.has(safe)) {
@@ -2848,10 +2763,17 @@ class Battle {
           s.hit.add(e);
           this.hurt(e, s.dmg, s.owner);
           this.spark(s.x, 1.1, s.z, '#ffe27a', 5);
-          if (!s.pierce) dead = true;
+          const next = s.bounce > 0 && this.enemiesOf(s.owner).filter(o => !s.hit.has(o) && Math.hypot(o.x - e.x, o.z - e.z) < 4.5)
+            .sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z))[0];
+          if (next) { // qövs növbəti rəqibə sıçrayır
+            const l = Math.hypot(next.x - s.x, next.z - s.z) || 1;
+            s.dx = (next.x - s.x) / l; s.dz = (next.z - s.z) / l; s.ox = s.oz = 0; s.bounce--; s.dist = 0; s.range = 5.5;
+            s.g.rotation.y = Math.atan2(s.dx, s.dz);
+          } else if (!s.pierce) dead = true;
           if (this.over) return;
         }
         if (s.dist >= s.range) dead = true;
+        if (dead && s.splash) { this.burst(s.owner, s.x, s.z, s.splash, 500, 0.3, '#ffb020'); s.splash = 0; }
       }
       // mərmi silahın ucundan çıxır, sonra nişan xəttinə yaxınlaşır
       const fade = Math.max(0, 1 - s.dist / 3);
@@ -3120,7 +3042,7 @@ Object.assign(Battle.prototype, {
     const t = bb.target && bb.target.alive ? bb.target : null;
     const d = t ? Math.hypot(t.x - f.x, t.z - f.z) : 99;
     let mx = 0, mz = 0;
-    if (f.gadget > 0 && f.gadgetCd <= 0 && Math.random() < dt * 0.8 && (f.id === 'krox' ? d < 3.2 : f.id === 'addi' || f.id === 'moki' ? d < 9 : f.id === 'loni' ? d < 10 && f.hp < f.maxHp * 0.85 : f.hp < f.maxHp * (f.id === 'corn' ? 0.65 : 0.45) && d < 12)) this.useGadget(f);
+    if (f.gadget > 0 && f.gadgetCd <= 0 && Math.random() < dt * 0.8 && (f.def.atk ? BRAWLER_GADGETS[f.id].when(f, d) : f.id === 'krox' ? d < 3.2 : f.id === 'addi' || f.id === 'moki' ? d < 9 : f.id === 'loni' ? d < 10 && f.hp < f.maxHp * 0.85 : f.hp < f.maxHp * (f.id === 'corn' ? 0.65 : 0.45) && d < 12)) this.useGadget(f);
     if (f.hyper >= 1 && t && d < 8) this.useHyper(f);
 
     if (b.state === 'attack' && t && bb.los && d < def.range * 1.15) {
@@ -3178,8 +3100,8 @@ Object.assign(Battle.prototype, {
         return [Math.sin(a), Math.cos(a), x, z];
       };
       const reach = isMelee(def) ? def.range * 0.9 : def.range * 0.95;
-      const superReach = { durdo: 7, cov: 8, addi: 3.5, foxlen: 17, corn: 9, krox: 6.5 }[f.id] || def.range * 0.85;
-      if (f.super >= 1 && d < superReach && (bb.los || f.id === 'cov' || f.id === 'foxlen' || f.id === 'corn') && !(isMelee(def) && d > superReach)) {
+      const superReach = { durdo: 7, cov: 8, addi: 3.5, foxlen: 17, corn: 9, krox: 6.5 }[f.id] || def.superReach || def.range * 0.85;
+      if (f.super >= 1 && d < superReach && (bb.los || f.id === 'cov' || f.id === 'foxlen' || f.id === 'corn' || def.lobSuper) && !(isMelee(def) && d > superReach)) {
         const [ax, az, x, z] = aim();
         this.useSuper(f, ax, az, x, z);
       } else if (d <= reach && (bb.los || def.lob) && now >= b.nextFire && (f.ammo >= 2 || d < def.range * 0.6 || t.hp < 1500)) {
@@ -3577,7 +3499,9 @@ Object.assign(Battle.prototype, {
   },
   /* true: istifadə olundu */
   brawlerGadget(f) {
-    if (f.id === 'loni') {
+    if (BRAWLER_GADGETS[f.id].use) {
+      if (!BRAWLER_GADGETS[f.id].use.call(this, f)) return false;
+    } else if (f.id === 'loni') {
       if (f.shield > 0) return false;
       f.shield = SHIELD_HP; f.shieldT = SHIELD_TIME;
       if (!f.bubble) {
@@ -3657,3 +3581,609 @@ Object.assign(Battle.prototype, {
   },
   dropShield(f) { f.shield = 0; f.shieldT = 0; if (f.bubble) f.bubble.visible = false; }
 });
+
+/* =====================================================================
+   YENİ KARAKTERLƏR: SCRAP, BANDİT BİLL, BART, GEAO-BOLT, RONİN
+   + kostyumlar: Polad Ronin (Roki Pass), İldırım Loni
+   ===================================================================== */
+const SHINY = { kind: 'shiny' }, GLOW = { kind: 'glow', line: false };
+
+/* iki ayaq: bud + baldır + ayaqqabı */
+function legsPair({ x = 0.17, hip = 0.74, thigh, shin, boot, sole = '#2a1a12', fat = 1, big = 1 }) {
+  const legs = {};
+  for (const [k, s] of [['legR', -1], ['legL', 1]]) {
+    const L = legs[k] = new Part([s * x, hip, 0]);
+    L.bone([s * x * 0.9, hip, 0], [s * (x + 0.07), 0.45, 0.02], 0.14 * fat, 0.11 * fat, thigh)
+      .bone([s * (x + 0.07), 0.45, 0.02], [s * (x + 0.09), 0.18, 0], 0.11 * fat, 0.1 * fat, shin)
+      .add(sph(0.16 * big), boot, { p: [s * (x + 0.1), 0.11, 0.08], s: [1, 0.72, 1.45] })
+      .add(rbox(0.3 * big, 0.06, 0.42 * big, 0.025), sole, { p: [s * (x + 0.1), 0.035, 0.09] });
+  }
+  return legs;
+}
+/* qol: çiyin → dirsək → əl; hd qaytarılır ki, silah taxılsın */
+function armPart(s, { upper, lower, hand, el, hd, r = 0.095, sh = [0.31, 1.3, 0] }) {
+  const A = new Part([s * sh[0], sh[1], sh[2]]);
+  const S = [s * sh[0], sh[1], sh[2]], E = [s * el[0], el[1], el[2]], H = [s * hd[0], hd[1], hd[2]];
+  A.ball(S, r * 1.15, upper).bone(S, E, r, r * 0.82, upper).ball(E, r * 0.84, upper).bone(E, H, r * 0.8, r * 0.7, lower).ball(H, r * 1.05, hand);
+  return [A, H];
+}
+/* lüləli tapança (kremn və ya revolver) */
+function pistol(A, H, metal, wood, mouth = 0.075, len = 0.52) {
+  const [x, y, z] = H;
+  A.bone([x, y - 0.1, z - 0.06], [x, y + 0.03, z + 0.04], 0.05, 0.055, wood)
+    .bone([x, y + 0.07, z - 0.02], [x, y + 0.14, z + len], 0.06, 0.055, metal, SHINY)
+    .add(tor(mouth, 0.026), metal, { p: [x, y + 0.14, z + len], ...SHINY })
+    .add(cyl(0.085, 0.085, 0.13, 10), metal, { p: [x, y + 0.075, z + 0.1], r: [PI / 2, 0, 0], ...SHINY });
+}
+
+/* ---------- SCRAP: yenot korsan ---------- */
+function modelScrap(c) {
+  const fur = '#8d877f', furD = '#4e4944', face = '#e9e4da', coat = '#2c4a66', gold = '#d9a93a', red = '#c7322f', brown = '#7a4a28', tin = '#b9c0c9', hat = '#2b2f40';
+  const legs = legsPair({ hip: 0.72, thigh: '#6b5a48', shin: '#5a3420', boot: '#4a2a18' });
+  const torso = new Part([0, 0.8, 0]);
+  torso.add(lathe([[0.24, 0.72], [0.27, 0.92], [0.3, 1.15], [0.24, 1.33], [0.1, 1.42]]), '#f2f0ea', { s: [1, 1, 0.88] })
+    .add(lathe([[0.36, 0.56], [0.3, 0.8], [0.29, 1.0], [0.33, 1.2], [0.26, 1.34], [0.13, 1.42]], 30, 0.45, PI * 2 - 0.9), coat, { s: [1, 1, 0.94] });
+  for (const y of [0.98, 1.1, 1.22]) torso.add(tor(0.285, 0.022, PI * 0.5), '#3f78b5', { p: [0, y, 0], r: [PI / 2, 0, PI * 0.25], s: [1, 0.9, 1], line: false });
+  torso.add(tor(0.29, 0.05), brown, { p: [0, 0.86, 0], r: [PI / 2, 0, 0], s: [1.02, 0.92, 1] })
+    .add(rbox(0.15, 0.12, 0.05, 0.02), gold, { p: [0, 0.86, 0.29], ...SHINY })
+    .tube([[-0.28, 1.34, 0.12], [-0.05, 1.15, 0.3], [0.2, 0.93, 0.25]], [0.04, 0.045, 0.04], brown);
+  for (let i = 0; i < 3; i++) torso.add(cyl(0.05, 0.05, 0.12, 8), tin, { p: [-0.14 + i * 0.13, 1.21 - i * 0.11, 0.33], r: [0, 0, 0.7], ...SHINY });
+  for (const s of [-1, 1]) torso.tube([[s * 0.2, 1.32, 0.2], [s * 0.23, 1.02, 0.25], [s * 0.3, 0.6, 0.2]], [0.018, 0.018, 0.018], gold, { ...SHINY, line: false });
+
+  const head = new Part([0, 1.45, 0]);
+  head.add(sph(0.4, 26, 20), fur, { p: [0, 1.86, 0], s: [1.08, 0.94, 0.94] })
+    .add(sph(0.2), face, { p: [0, 1.74, 0.27], s: [1.25, 0.82, 0.95] })
+    .add(sph(0.07), '#20150f', { p: [0, 1.81, 0.47], s: [1.2, 0.85, 0.9] })
+    .smile([0, 1.7, 0.455], 0.1, 0.016, '#3a1a12', false, PI * 0.75);
+  for (const s of [-1, 1]) {
+    head.add(sph(0.17), furD, { p: [s * 0.18, 1.93, 0.27], s: [1.15, 0.8, 0.55], r: [0, 0, s * -0.35] })
+      .add(sph(0.14), face, { p: [s * 0.17, 2.05, 0.28], s: [1.2, 0.4, 0.55], r: [0, 0, s * -0.3], line: false })
+      .add(cone(0.17, 0.3, 14), fur, { p: [s * 0.34, 2.22, -0.02], r: [0, 0, -s * 0.5] })
+      .add(cone(0.09, 0.19, 10), '#2f2a27', { p: [s * 0.34, 2.21, 0.06], r: [0.1, 0, -s * 0.5], line: false })
+      .add(cone(0.1, 0.26, 8), face, { p: [s * 0.42, 1.73, 0.08], r: [0, 0, s * 2.1] });
+  }
+  head.eye(0.17, 1.93, 0.37, 0.09, '#2a1a0c')
+    .add(sph(0.1), '#3a2418', { p: [-0.17, 1.93, 0.4], s: [1, 1, 0.4] })
+    .tube([[-0.42, 2.06, 0.14], [-0.17, 2.0, 0.42], [0.1, 2.12, 0.4], [0.4, 2.12, 0.14]], [0.014, 0.016, 0.014, 0.012], '#2a1a12', { line: false })
+    // üçkünc korsan şlyapası
+    .add(tor(0.4, 0.07), red, { p: [0, 2.11, -0.02], r: [PI / 2 - 0.1, 0, 0] })
+    .add(lathe([[0.62, 2.18], [0.46, 2.2], [0.34, 2.34], [0.27, 2.55], [0.02, 2.58]], 3, PI), hat, { p: [0, 0.02, -0.04], s: [1.15, 1, 1.05] })
+    .add(tor(0.66, 0.035), gold, { p: [0, 2.21, -0.04], r: [PI / 2, 0, PI / 2], s: [0.98, 0.9, 1], ...SHINY })
+    .add(sph(0.075), '#f3efe4', { p: [0, 2.39, 0.27], s: [1, 1, 0.5] });
+  for (const s of [-1, 1]) head.bone([-0.1 * s, 2.29, 0.29], [0.1 * s, 2.39, 0.29], 0.022, 0.022, '#f3efe4', { line: false });
+  head.tube([[0.36, 2.06, -0.2], [0.5, 1.93, -0.28], [0.54, 1.75, -0.3]], [0.05, 0.07, 0.01], red, { flat: 0.3 });
+
+  const [armR, hR] = armPart(-1, { upper: coat, lower: coat, hand: furD, el: [0.55, 1.08, 0.08], hd: [0.62, 1.1, 0.3] });
+  armR.add(tor(0.085, 0.028), brown, { p: [hR[0] + 0.02, hR[1], hR[2] - 0.09] });
+  pistol(armR, hR, gold, brown, 0.13, 0.5);
+  for (const [x, y, z] of [[-0.62, 1.36, 0.86], [-0.55, 1.44, 0.92], [-0.69, 1.3, 0.94]]) armR.add(cyl(0.045, 0.045, 0.018, 10), '#ffd23f', { p: [x, y, z], r: [1, 0.3, 0.6], ...SHINY });
+  const [armL, hL] = armPart(1, { upper: coat, lower: coat, hand: furD, el: [0.56, 1.1, 0.06], hd: [0.66, 1.16, 0.28] });
+  const bx = hL[0] + 0.02, by = hL[1] + 0.17, bz = hL[2] + 0.04; // dəmir qutu bomba
+  armL.add(cyl(0.14, 0.12, 0.26, 14), tin, { p: [bx, by, bz], ...SHINY })
+    .add(cyl(0.155, 0.155, 0.045, 14), '#8b929c', { p: [bx, by + 0.15, bz], ...SHINY })
+    .tube([[bx, by + 0.17, bz], [bx + 0.04, by + 0.27, bz], [bx + 0.11, by + 0.3, bz]], [0.02, 0.018, 0.014], '#8a6a3a')
+    .add(sph(0.055), '#ffb020', { p: [bx + 0.13, by + 0.32, bz], ...GLOW });
+  for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2; armL.add(cone(0.035, 0.09, 6), '#dfe4ea', { p: [bx + Math.sin(a) * 0.15, by - 0.02, bz + Math.cos(a) * 0.15], r: [PI / 2, -a + PI, 0], ...SHINY }); }
+
+  const tail = new Part([0, 0.85, -0.25]);
+  const path = [[0, 0.85, -0.24], [0.2, 0.62, -0.5], [0.45, 0.6, -0.62], [0.66, 0.78, -0.6], [0.78, 1.02, -0.52]];
+  for (let i = 0; i < path.length - 1; i++) tail.bone(path[i], path[i + 1], 0.13 + i * 0.012, 0.142 + i * 0.012, i % 2 ? furD : fur).ball(path[i + 1], 0.142 + i * 0.012, i % 2 ? furD : fur);
+  tail.ball(path[4], 0.17, fur).add(tor(0.17, 0.045), red, { p: [0.55, 0.68, -0.62], r: [0.4, 1.1, 0] });
+  return { torso, head, armL, armR, ...legs, tail };
+}
+
+/* ---------- BANDİT BİLL: siçan şerif ---------- */
+function modelBill(c) {
+  const fur = '#a99d91', pink = '#eaa9a0', shirt = '#efe6d2', vest = '#8a5a34', cow = '#4a2c18', red = '#cf3b30', jeans = '#365f8c', boot = '#7a4423', hat = '#8b5a30', gold = '#f2bc34', steel = '#aab3be';
+  const legs = legsPair({ hip: 0.72, x: 0.16, thigh: jeans, shin: boot, boot, big: 1.05 });
+  for (const [k, s] of [['legR', -1], ['legL', 1]]) legs[k].add(cyl(0.035, 0.035, 0.02, 8), '#c9cfd8', { p: [s * 0.3, 0.13, -0.2], r: [0, 0, PI / 2], ...SHINY }).add(tor(0.12, 0.022), cow, { p: [s * 0.25, 0.38, 0.01], r: [PI / 2, 0, 0] });
+  const torso = new Part([0, 0.8, 0]);
+  torso.add(sph(0.25), jeans, { p: [0, 0.77, 0], s: [1.1, 0.75, 0.92] })
+    .add(lathe([[0.24, 0.8], [0.25, 0.98], [0.28, 1.18], [0.22, 1.33], [0.09, 1.4]]), shirt, { s: [1, 1, 0.9] })
+    .add(lathe([[0.265, 0.9], [0.285, 1.08], [0.3, 1.2], [0.24, 1.35], [0.13, 1.4]], 30, 0.55, PI * 2 - 1.1), vest, { s: [1, 1, 0.93] });
+  for (const [x, y, z, r] of [[-0.21, 1.12, 0.17, 0.065], [0.22, 1.02, 0.15, 0.055], [-0.17, 0.98, 0.2, 0.04], [0.19, 1.22, 0.19, 0.04], [-0.1, 1.1, -0.27, 0.09], [0.14, 1.0, -0.25, 0.07]]) torso.add(sph(r), cow, { p: [x, y, z], s: [1, 0.8, 0.45], line: false });
+  torso.add(tor(0.265, 0.045), cow, { p: [0, 0.84, 0], r: [PI / 2, 0, 0], s: [1.02, 0.92, 1] })
+    .add(tor(0.085, 0.025, PI * 1.4), gold, { p: [0, 0.83, 0.275], r: [0, 0, -0.2 * PI], ...SHINY })
+    .add(rbox(0.16, 0.16, 0.13, 0.015), '#ffd74a', { p: [0.27, 0.8, 0.18], r: [0, 0.7, 0] });
+  for (const [x, y] of [[0.25, 0.83], [0.3, 0.77]]) torso.add(sph(0.025), '#c99415', { p: [x, y, 0.27], line: false });
+  for (let i = 0; i < 10; i++) { const a = -1.5 + i * 0.33; torso.add(cyl(0.022, 0.022, 0.085, 6), gold, { p: [Math.sin(a) * 0.28, 0.84, Math.cos(a) * 0.255], ...SHINY, line: false }); }
+  torso.add(new THREE.OctahedronGeometry(0.07), gold, { p: [0.14, 1.16, 0.27], s: [1.2, 1.2, 0.4], ...SHINY })
+    .add(tor(0.14, 0.055), red, { p: [0, 1.4, 0], r: [PI / 2 + 0.2, 0, 0] })
+    .add(cone(0.15, 0.24, 3), red, { p: [0, 1.29, 0.19], r: [PI - 0.25, PI, 0], s: [1.3, 1, 0.3] });
+
+  const head = new Part([0, 1.45, 0]);
+  head.add(sph(0.37, 26, 20), fur, { p: [0, 1.82, 0], s: [1.04, 0.97, 0.94] })
+    .add(sph(0.18), '#ddd3c7', { p: [0, 1.7, 0.27], s: [1.2, 0.85, 1] })
+    .add(sph(0.065), '#e0756f', { p: [0, 1.77, 0.46] })
+    .smile([0, 1.68, 0.44], 0.095, 0.016, '#3a1a12', false, PI * 0.7)
+    .add(rbox(0.04, 0.075, 0.03, 0.008), '#ffffff', { p: [-0.023, 1.57, 0.415] })
+    .add(rbox(0.04, 0.075, 0.03, 0.008), '#ffffff', { p: [0.023, 1.57, 0.415] })
+    .eye(-0.15, 1.9, 0.31, 0.095, '#1c100a').eye(0.15, 1.9, 0.31, 0.095, '#1c100a')
+    .tube([[-0.28, 2.06, 0.3], [-0.15, 2.03, 0.39], [-0.04, 1.97, 0.4]], [0.022, 0.034, 0.02], '#2e2016', { line: false })
+    .tube([[0.28, 2.06, 0.3], [0.15, 2.03, 0.39], [0.04, 1.97, 0.4]], [0.022, 0.034, 0.02], '#2e2016', { line: false })
+    .add(rbox(0.11, 0.04, 0.02, 0.008), '#e0a870', { p: [0, 1.85, 0.41], r: [0, 0, 0.15] });
+  for (const s of [-1, 1]) {
+    head.add(sph(0.27), fur, { p: [s * 0.52, 2.2, -0.08], s: [1, 1.05, 0.28], r: [0, s * 0.25, 0] })
+      .add(sph(0.2), pink, { p: [s * 0.52, 2.2, -0.03], s: [1, 1.05, 0.2], r: [0, s * 0.25, 0], line: false });
+    for (const dy of [-0.03, 0.05]) head.bone([s * 0.13, 1.71 + dy * 0.4, 0.42], [s * 0.5, 1.72 + dy, 0.3], 0.005, 0.003, '#ffffff', { line: false });
+  }
+  head.add(cyl(0.6, 0.6, 0.045, 28), hat, { p: [0, 2.16, -0.02], r: [-0.08, 0, 0], s: [1, 1, 0.82] })
+    .add(lathe([[0.31, 2.17], [0.29, 2.4], [0.22, 2.52], [0.1, 2.49], [0.02, 2.52]]), hat, { p: [0, 0, -0.04] })
+    .add(cyl(0.302, 0.315, 0.09, 24), cow, { p: [0, 2.23, -0.04] })
+    .add(new THREE.OctahedronGeometry(0.1), gold, { p: [0, 2.26, 0.28], s: [1.2, 1.2, 0.35], ...SHINY });
+  for (let i = 0; i < 5; i++) { const a = i / 5 * PI * 2; head.add(cone(0.035, 0.11, 4), gold, { p: [Math.sin(a) * 0.085, 2.26 + Math.cos(a) * 0.085, 0.29], r: [0, 0, -a], s: [1, 1, 0.35], ...SHINY }); }
+
+  const [armR, hR] = armPart(-1, { upper: shirt, lower: shirt, hand: '#6a3c1e', el: [0.52, 1.07, 0.06], hd: [0.63, 1.02, 0.28] });
+  pistol(armR, hR, steel, cow, 0.05, 0.42);
+  armR.add(tor(0.1, 0.018), '#c9a45c', { p: [hR[0] - 0.02, hR[1] - 0.18, hR[2]], r: [0, 0.4, 0] }).add(tor(0.09, 0.018), '#c9a45c', { p: [hR[0] + 0.02, hR[1] - 0.2, hR[2] + 0.02], r: [0.3, 0.2, 0] });
+  const [armL, hL] = armPart(1, { upper: shirt, lower: shirt, hand: '#6a3c1e', el: [0.58, 1.24, 0.12], hd: [0.66, 1.34, 0.34] });
+  pistol(armL, hL, gold, cow, 0.065, 0.46);
+  const tail = new Part([0, 0.75, -0.22]);
+  tail.tube([[0, 0.75, -0.22], [0.1, 0.42, -0.6], [0.45, 0.32, -0.75], [0.8, 0.52, -0.55], [0.92, 0.82, -0.4]], [0.05, 0.042, 0.035, 0.025, 0.01], pink)
+    .add(tor(0.05, 0.022), '#c9a45c', { p: [0.62, 0.39, -0.69], r: [0, 1.2, 0] });
+  return { torso, head, armL, armR, ...legs, tail };
+}
+
+/* ---------- BART: skelet bombaçı ---------- */
+function modelBart(c) {
+  const bone = '#efe6cf', boneD = '#d6c9a8', leather = '#6e4526', leatherD = '#472b16', pants = '#5a5b48', boot = '#5c3a22', gold = '#d9a93a', hat = '#6b4a2c';
+  const legs = legsPair({ hip: 0.74, x: 0.15, thigh: pants, shin: pants, boot, big: 1.08 });
+  for (const [k, s] of [['legR', -1], ['legL', 1]]) legs[k].add(tor(0.11, 0.035), '#7a5030', { p: [s * 0.24, 0.28, 0], r: [PI / 2, 0, 0] }).add(rbox(0.11, 0.1, 0.03, 0.01), '#7d6a45', { p: [s * 0.23, 0.55, 0.13], r: [0, 0, 0.3] });
+  const torso = new Part([0, 0.8, 0]);
+  torso.add(sph(0.23), pants, { p: [0, 0.78, 0], s: [1.1, 0.75, 0.9] })
+    .bone([0, 0.82, -0.06], [0, 1.4, -0.04], 0.055, 0.055, boneD);
+  for (let i = 0; i < 4; i++) torso.add(tor(0.17 - (i === 3 ? 0.03 : 0), 0.03), bone, { p: [0, 0.98 + i * 0.1, 0], r: [PI / 2, 0, 0], s: [1.1, 0.9, 1] });
+  torso.add(lathe([[0.25, 0.9], [0.29, 1.1], [0.31, 1.24], [0.22, 1.37], [0.12, 1.4]], 30, 0.75, PI * 2 - 1.5), leather, { s: [1, 1, 0.95] })
+    .add(tor(0.25, 0.055), leatherD, { p: [0, 0.86, 0], r: [PI / 2, 0, 0], s: [1.02, 0.9, 1] })
+    .add(rbox(0.17, 0.14, 0.05, 0.02), '#b9bfc8', { p: [0, 0.86, 0.26], ...SHINY })
+    .add(new THREE.OctahedronGeometry(0.06), gold, { p: [0, 0.86, 0.3], s: [1, 1, 0.4], ...SHINY })
+    .tube([[-0.27, 1.36, 0.12], [-0.02, 1.16, 0.29], [0.24, 0.94, 0.22]], [0.045, 0.05, 0.045], leatherD);
+  ['#e8702a', '#4aa8d8', '#9a4ad0', '#e8702a', '#5ac06a'].forEach((col, i) => torso.add(cyl(0.035, 0.035, 0.14, 8), col, { p: [-0.21 + i * 0.1, 1.31 - i * 0.085, 0.3 - Math.abs(i - 2) * 0.02], r: [0, 0, -0.75], ...SHINY }));
+  torso.add(rbox(0.46, 0.5, 0.24, 0.09), leatherD, { p: [0, 1.08, -0.34] }); // bel çantası
+  const bomb = (p, x, y, z, r, col = '#3b3a48') => p.add(sph(r), col, { p: [x, y, z], ...SHINY }).add(cyl(r * 0.3, r * 0.3, r * 0.35, 8), '#8a8d96', { p: [x, y + r, z] }).add(sph(r * 0.28), '#ffb020', { p: [x + r * 0.2, y + r * 1.4, z], ...GLOW });
+  bomb(torso, -0.26, 1.42, -0.36, 0.14); bomb(torso, 0.27, 1.36, -0.34, 0.12, '#e8802a'); bomb(torso, 0.34, 1.05, -0.32, 0.11);
+  for (let i = 0; i < 3; i++) torso.add(cyl(0.05, 0.05, 0.3, 8), '#cf3b30', { p: [-0.33 + i * 0.07, 0.95, -0.34], r: [0, 0, 0.3] });
+
+  const head = new Part([0, 1.45, 0]);
+  head.add(cyl(0.07, 0.07, 0.14, 8), boneD, { p: [0, 1.46, 0] })
+    .add(sph(0.43, 28, 22), bone, { p: [0, 1.94, 0], s: [1.06, 0.96, 0.92] })
+    .add(rbox(0.46, 0.2, 0.36, 0.085), bone, { p: [0, 1.62, 0.1] })
+    .add(rbox(0.36, 0.075, 0.03, 0.01), '#2a120c', { p: [0, 1.68, 0.285] });
+  for (let i = -3; i <= 3; i++) head.add(rbox(0.044, 0.07, 0.035, 0.008), '#fffaf0', { p: [i * 0.052, 1.695, 0.3], line: false });
+  for (const [s, col] of [[-1, '#ff6a1a'], [1, '#4dff7c']]) {
+    head.add(sph(0.14), '#1a0f0c', { p: [s * 0.17, 1.93, 0.33], s: [1, 1.05, 0.45] })
+      .add(sph(0.062), col, { p: [s * 0.17, 1.93, 0.405], ...GLOW });
+  }
+  head.add(cone(0.05, 0.09, 3), '#2a1a14', { p: [0, 1.8, 0.4], r: [PI, 0, 0] });
+  const hair = ['#e8408a', '#f7a21a', '#35b8d8', '#9a4ad0'];
+  for (const s of [-1, 1]) for (let i = 0; i < 5; i++) head.add(cone(0.075, 0.32, 5), hair[(i + (s > 0 ? 1 : 0)) % 4], { p: [s * (0.42 + (i % 2) * 0.04), 2.03 - i * 0.095, -0.06 + i * 0.015], r: [0, 0, s * (1.75 + i * 0.22)] });
+  head.add(tor(0.42, 0.065), '#c3356e', { p: [0, 2.13, -0.01], r: [PI / 2 - 0.08, 0, 0], s: [1.04, 0.97, 1] });
+  for (const s of [-1, 1]) head.add(tor(0.11, 0.035), gold, { p: [s * 0.15, 2.19, 0.37], r: [-0.2, s * 0.3, 0], ...SHINY }).add(sph(0.085), s < 0 ? '#bfeaff' : '#ffb14a', { p: [s * 0.15, 2.19, 0.36], s: [1, 1, 0.4], ...SHINY });
+  head.add(lathe([[0.64, 2.26], [0.46, 2.28], [0.36, 2.42], [0.3, 2.62], [0.02, 2.66]], 3, PI), hat, { p: [0, 0.03, -0.06], s: [1.15, 1, 1.05] })
+    .add(tor(0.68, 0.035), '#8a6438', { p: [0, 2.3, -0.06], r: [PI / 2, 0, PI / 2], s: [0.98, 0.9, 1] })
+    .add(new THREE.OctahedronGeometry(0.11), gold, { p: [0, 2.48, 0.29], s: [1.2, 1.2, 0.35], ...SHINY });
+
+  // sağ əl: kremn tapança; sol əl: yanan bal qabağı bombası
+  const [armR, hR] = armPart(-1, { upper: bone, lower: boneD, hand: leatherD, el: [0.54, 1.07, 0.04], hd: [0.62, 1.0, 0.27], r: 0.065 });
+  pistol(armR, hR, '#8f97a3', leather, 0.055, 0.44);
+  const [armL, hL] = armPart(1, { upper: bone, lower: boneD, hand: leatherD, el: [0.6, 1.24, 0.06], hd: [0.7, 1.52, 0.2], r: 0.065 });
+  const [bx, by, bz] = [hL[0], hL[1] + 0.27, hL[2]];
+  armL.add(sph(0.24), '#3a3844', { p: [bx, by, bz], ...SHINY }).add(cyl(0.07, 0.07, 0.09, 10), '#8a8d96', { p: [bx, by + 0.24, bz] })
+    .tube([[bx, by + 0.27, bz], [bx + 0.02, by + 0.38, bz], [bx + 0.11, by + 0.41, bz]], [0.022, 0.018, 0.014], '#a8804a')
+    .add(new THREE.OctahedronGeometry(0.085), '#ffc12a', { p: [bx + 0.14, by + 0.43, bz], ...GLOW });
+  for (const s of [-1, 1]) armL.add(cone(0.05, 0.09, 3), '#ff9a1f', { p: [bx + s * 0.085, by + 0.06, bz + 0.225], r: [0.2, 0, 0], s: [1, 1, 0.3], ...GLOW });
+  for (let i = -2; i <= 2; i++) armL.add(rbox(0.055, 0.05 + (i % 2 ? 0.03 : 0), 0.02, 0.008), '#ff9a1f', { p: [bx + i * 0.05, by - 0.075 + i * i * 0.012, bz + 0.228], ...GLOW });
+  return { torso, head, armL, armR, ...legs };
+}
+
+/* ---------- GEAO-BOLT: robot ---------- */
+function modelGeao(c) {
+  const teal = '#5fa9ac', tealD = '#3f7f86', steel = '#8d949e', dark = '#484d57', red = '#cf4436', yellow = '#f2c230', cyan = '#7fe8ff';
+  const legs = {};
+  for (const [k, s] of [['legR', -1], ['legL', 1]]) {
+    const L = legs[k] = new Part([s * 0.19, 0.74, 0]);
+    L.bone([s * 0.16, 0.74, 0], [s * 0.27, 0.48, 0.03], 0.07, 0.065, steel, SHINY).ball([s * 0.27, 0.48, 0.03], 0.1, dark, SHINY)
+      .bone([s * 0.27, 0.48, 0.03], [s * 0.31, 0.24, 0], 0.065, 0.065, steel, SHINY)
+      .add(cyl(0.11, 0.19, 0.27, 12), teal, { p: [s * 0.32, 0.22, 0] })
+      .add(rbox(0.3, 0.12, 0.42, 0.04), dark, { p: [s * 0.32, 0.07, 0.07] })
+      .add(sph(0.045), yellow, { p: [s * 0.32, 0.25, 0.17], line: false });
+  }
+  const torso = new Part([0, 0.8, 0]);
+  torso.add(sph(0.2), red, { p: [0, 0.8, 0], s: [1.2, 0.75, 1] })
+    .add(cyl(0.12, 0.12, 0.14, 12), dark, { p: [0, 0.95, 0] })
+    .add(lathe([[0.2, 0.98], [0.31, 1.08], [0.34, 1.28], [0.27, 1.4], [0.08, 1.45]]), teal, { s: [1, 1, 0.85] })
+    .add(rbox(0.46, 0.11, 0.07, 0.03), yellow, { p: [0, 1.07, 0.26] });
+  for (let i = -2; i <= 2; i++) torso.add(rbox(0.04, 0.13, 0.02, 0.006), '#2a2a2e', { p: [i * 0.095, 1.07, 0.3], r: [0, 0, 0.55], line: false });
+  torso.add(tor(0.11, 0.035), steel, { p: [0, 1.25, 0.28], ...SHINY }).add(sph(0.085), cyan, { p: [0, 1.25, 0.28], s: [1, 1, 0.6], ...GLOW })
+    .add(rbox(0.34, 0.38, 0.16, 0.05), dark, { p: [0, 1.17, -0.32] });
+  for (const s of [-1, 1]) torso.add(cyl(0.085, 0.085, 0.3, 10), '#b98a52', { p: [s * 0.11, 1.15, -0.43], ...SHINY })
+    .add(sph(0.15), red, { p: [s * 0.36, 1.34, 0] })
+    .tube([[s * 0.16, 1.3, -0.35], [s * 0.3, 1.45, -0.36], [s * 0.42, 1.52, -0.3]], [0.035, 0.035, 0.035], steel, SHINY);
+
+  const head = new Part([0, 1.45, 0]);
+  head.add(cyl(0.09, 0.11, 0.1, 10), dark, { p: [0, 1.47, 0] })
+    .add(cyl(0.34, 0.36, 0.4, 24), teal, { p: [0, 1.72, 0] })
+    .add(dome(0.34), teal, { p: [0, 1.92, 0] })
+    .add(tor(0.35, 0.03), tealD, { p: [0, 1.92, 0], r: [PI / 2, 0, 0] })
+    .add(tor(0.23, 0.055), steel, { p: [0, 1.82, 0.32], ...SHINY })
+    .add(sph(0.22), '#14222e', { p: [0, 1.82, 0.28], s: [1, 1, 0.5] })
+    .add(rbox(0.035, 0.11, 0.02, 0.01), cyan, { p: [-0.085, 1.83, 0.4], ...GLOW })
+    .bone([-0.135, 1.875, 0.395], [-0.04, 1.89, 0.395], 0.014, 0.014, cyan, GLOW)
+    .bone([0.04, 1.87, 0.395], [0.125, 1.835, 0.4], 0.016, 0.016, cyan, GLOW).bone([0.125, 1.835, 0.4], [0.04, 1.79, 0.395], 0.016, 0.016, cyan, GLOW)
+    .add(cyl(0.19, 0.19, 0.08, 16), steel, { p: [0.1, 2.24, -0.02], r: [0, 0, -0.3], ...SHINY })
+    .tube([[0.14, 2.27, -0.02], [0.22, 2.4, -0.02], [0.33, 2.43, 0.02]], [0.06, 0.055, 0.05], steel, SHINY)
+    .bone([-0.1, 2.22, 0], [-0.17, 2.52, 0], 0.014, 0.012, dark)
+    .add(sph(0.06), cyan, { p: [-0.175, 2.56, 0], ...GLOW });
+  for (const s of [-1, 1]) head.add(cyl(0.1, 0.1, 0.07, 14), steel, { p: [s * 0.36, 1.8, 0], r: [0, 0, PI / 2], ...SHINY }).add(sph(0.04), dark, { p: [s * 0.4, 1.8, 0] });
+  for (let i = 0; i < 14; i++) { const a = i / 14 * PI * 2; head.add(sph(0.018, 5, 4), '#d9dee6', { p: [Math.sin(a) * 0.36, 1.57, Math.cos(a) * 0.36], line: false }); }
+
+  // sağ əl: elektrik topu; sol əl: maqnit qısqac
+  const [armR, hR] = armPart(-1, { upper: steel, lower: teal, hand: dark, el: [0.55, 1.12, 0.05], hd: [0.66, 1.24, 0.26], r: 0.08, sh: [0.37, 1.32, 0] });
+  const [x, y, z] = [hR[0] - 0.02, hR[1] + 0.16, hR[2]];
+  armR.bone([x, y - 0.14, z - 0.1], [x - 0.04, y + 0.18, z + 0.22], 0.14, 0.14, steel, SHINY)
+    .bone([x - 0.005, y - 0.04, z - 0.02], [x - 0.012, y + 0.03, z + 0.05], 0.155, 0.155, yellow)
+    .bone([x - 0.04, y + 0.18, z + 0.22], [x - 0.055, y + 0.29, z + 0.32], 0.17, 0.17, dark, SHINY)
+    .add(sph(0.085), cyan, { p: [x - 0.06, y + 0.34, z + 0.36], ...GLOW })
+    .tube([[x - 0.06, y + 0.38, z + 0.38], [x - 0.15, y + 0.45, z + 0.4], [x - 0.08, y + 0.52, z + 0.44], [x - 0.19, y + 0.62, z + 0.46]], [0.022, 0.018, 0.016, 0.004], cyan, GLOW);
+  for (let i = 0; i < 3; i++) armR.add(rbox(0.035, 0.1, 0.02, 0.008), cyan, { p: [x - 0.14, y - 0.05 + i * 0.07, z + 0.03 + i * 0.075], ...GLOW });
+  const [armL, hL] = armPart(1, { upper: steel, lower: teal, hand: dark, el: [0.6, 1.1, 0.04], hd: [0.72, 0.9, 0.16], r: 0.08, sh: [0.37, 1.32, 0] });
+  armL.add(tor(0.14, 0.05, PI), steel, { p: [hL[0], hL[1] - 0.08, hL[2]], ...SHINY });
+  for (const s of [-1, 1]) armL.add(rbox(0.1, 0.17, 0.1, 0.02), red, { p: [hL[0] + s * 0.14, hL[1] - 0.16, hL[2]] }).add(rbox(0.1, 0.07, 0.1, 0.01), '#e8edf2', { p: [hL[0] + s * 0.14, hL[1] - 0.28, hL[2]], ...SHINY });
+  armL.tube([[hL[0] - 0.1, hL[1] - 0.29, hL[2]], [hL[0] - 0.03, hL[1] - 0.25, hL[2] + 0.02], [hL[0] + 0.02, hL[1] - 0.32, hL[2]], [hL[0] + 0.1, hL[1] - 0.29, hL[2]]], [0.01, 0.014, 0.014, 0.01], cyan, GLOW);
+  return { torso, head, armL, armR, ...legs };
+}
+
+/* ---------- RONİN: samuray mexanizmi (c.mecha → Polad Ronin kostyumu) ---------- */
+function modelRonin(c) {
+  const { iron, plate, joint, trim, cloth, eye, blade } = c, m = !!c.mecha;
+  const legs = {};
+  for (const [k, s] of [['legR', -1], ['legL', 1]]) {
+    const L = legs[k] = new Part([s * 0.22, 0.76, 0]);
+    L.bone([s * 0.19, 0.76, 0], [s * 0.34, 0.47, 0.02], 0.16, 0.13, iron, SHINY).ball([s * 0.34, 0.47, 0.02], 0.12, joint, SHINY)
+      .bone([s * 0.34, 0.47, 0.02], [s * 0.39, 0.16, 0], 0.14, 0.17, m ? plate : iron, SHINY)
+      .add(rbox(0.36, 0.15, 0.46, 0.05), iron, { p: [s * 0.4, 0.085, 0.08], ...SHINY })
+      .add(rbox(0.22, 0.22, 0.07, 0.03), plate, { p: [s * 0.36, 0.46, 0.14], r: [-0.1, 0, 0] })
+      .add(tor(0.15, 0.035), m ? trim : '#b98f54', { p: [s * 0.38, 0.27, 0.01], r: [PI / 2, 0, 0] })
+      .add(tor(0.085, 0.016), trim, { p: [s * 0.36, 0.46, 0.185], ...SHINY });
+    if (m) L.add(cyl(0.11, 0.11, 0.1, 16), '#23262e', { p: [s * 0.55, 0.3, -0.02], r: [0, 0, PI / 2] }).add(cyl(0.045, 0.045, 0.11, 10), '#c6ccd6', { p: [s * 0.56, 0.3, -0.02], r: [0, 0, PI / 2], ...SHINY });
+  }
+  const torso = new Part([0, 0.85, 0]);
+  torso.add(sph(0.27), joint, { p: [0, 0.82, 0], s: [1.15, 0.75, 0.95] })
+    .add(lathe([[0.25, 0.92], [0.4, 1.08], [0.47, 1.3], [0.4, 1.46], [0.16, 1.54]]), iron, { s: [1, 1, 0.82], kind: 'shiny' })
+    .add(tor(0.29, 0.065), m ? '#aab1bd' : '#c3a267', { p: [0, 0.95, 0], r: [PI / 2, 0, 0], s: [1.03, 0.9, 1] });
+  if (m) { // zireh panelləri və işıqlı nüvə
+    torso.add(rbox(0.3, 0.2, 0.1, 0.03), plate, { p: [-0.17, 1.32, 0.34], r: [0, -0.3, 0.12], ...SHINY })
+      .add(rbox(0.3, 0.2, 0.1, 0.03), plate, { p: [0.17, 1.32, 0.34], r: [0, 0.3, -0.12], ...SHINY })
+      .add(new THREE.OctahedronGeometry(0.11), eye, { p: [0, 1.17, 0.4], s: [1, 1.3, 0.5], ...GLOW });
+    for (let i = 0; i < 3; i++) torso.add(rbox(0.26 - i * 0.04, 0.04, 0.05, 0.012), trim, { p: [0, 1.05 - i * 0.06, 0.33 - i * 0.02], ...SHINY });
+  } else {
+    torso.add(tor(0.11, 0.025), trim, { p: [0, 1.24, 0.385], ...SHINY });
+    for (let i = 0; i < 5; i++) { const a = i / 5 * PI * 2; torso.add(sph(0.038), trim, { p: [Math.sin(a) * 0.05, 1.24 + Math.cos(a) * 0.05, 0.39], s: [1, 1, 0.4], ...SHINY, line: false }); }
+    torso.ball([0, 0.94, 0.3], 0.085, '#c3a267').tube([[0.02, 0.92, 0.33], [0.09, 0.76, 0.34], [0.11, 0.6, 0.31]], [0.04, 0.035, 0.028], '#c3a267')
+      .tube([[-0.02, 0.92, 0.33], [-0.07, 0.78, 0.35], [-0.06, 0.64, 0.33]], [0.04, 0.035, 0.028], '#c3a267');
+    for (const s of [-1, 1]) torso.ball([s * 0.25, 1.33, 0.32], 0.05, trim, SHINY).tube([[s * 0.25, 1.3, 0.35], [s * 0.26, 1.15, 0.4], [s * 0.26, 1.04, 0.37]], [0.02, 0.05, 0.02], '#c7322f');
+  }
+  for (const s of [-1, 0, 1]) torso.add(rbox(0.25, 0.27, 0.06, 0.02), iron, { p: [s * 0.27, 0.72, 0.27 - Math.abs(s) * 0.06], r: [-0.18, s * 0.45, 0], ...SHINY })
+    .add(rbox(0.26, 0.07, 0.075, 0.02), plate, { p: [s * 0.28, 0.6, 0.295 - Math.abs(s) * 0.06], r: [-0.18, s * 0.45, 0] });
+  torso.add(tor(0.2, 0.095), cloth, { p: [0, 1.52, 0.02], r: [PI / 2 + 0.2, 0, 0], s: [1.08, 1, 1] })
+    // arxadakı borulu qazan
+    .add(cyl(0.21, 0.21, 0.72, 16), m ? '#c3c8d2' : '#3f6b4f', { p: [0, 1.4, -0.46], r: [0, 0, PI / 2], ...SHINY })
+    .add(tor(0.215, 0.035), m ? trim : '#b98f54', { p: [-0.2, 1.4, -0.46], r: [0, PI / 2, 0] })
+    .add(tor(0.215, 0.035), m ? trim : '#b98f54', { p: [0.2, 1.4, -0.46], r: [0, PI / 2, 0] });
+  for (const s of [-1, 1]) torso.tube([[s * 0.36, 1.42, -0.46], [s * 0.52, 1.55, -0.46], [s * 0.55, 1.85, -0.44]], [0.085, 0.08, 0.075], '#868d98', SHINY)
+    .add(sph(0.075), '#cfefff', { p: [s * 0.56, 1.98, -0.43], ...GLOW }).add(sph(0.1), '#e8f8ff', { p: [s * 0.6, 2.12, -0.43], kind: 'glow', line: false });
+
+  const head = new Part([0, 1.55, 0]);
+  head.add(sph(0.29, 22, 18), iron, { p: [0, 1.82, 0.03], ...SHINY })
+    .add(rbox(0.36, 0.2, 0.14, 0.05), m ? '#c3c8d2' : '#848b96', { p: [0, 1.73, 0.25], ...SHINY })
+    .add(rbox(0.4, 0.09, 0.07, 0.025), '#14161c', { p: [0, 1.88, 0.285] });
+  for (const s of [-1, 1]) {
+    head.add(rbox(0.11, 0.045, 0.02, 0.01), eye, { p: [s * 0.095, 1.885, 0.325], r: [0, 0, s * 0.22], ...GLOW });
+    if (m) head.add(rbox(0.07, 0.3, 0.2, 0.025), plate, { p: [s * 0.33, 1.87, 0.02], ...SHINY }).add(cone(0.05, 0.22, 4), trim, { p: [s * 0.33, 2.1, 0.02], ...SHINY });
+    else head.add(cone(0.035, 0.13, 8), '#e8d9b0', { p: [s * 0.095, 1.71, 0.33], r: [0.2, 0, s * 0.25] });
+  }
+  if (!m) head.smile([0, 1.69, 0.325], 0.075, 0.018, '#14161c', true, PI * 0.8);
+  else for (let i = -1; i <= 1; i++) head.add(rbox(0.03, 0.11, 0.02, 0.008), '#2a2e38', { p: [i * 0.07, 1.72, 0.325] });
+  head.add(dome(0.36), m ? plate : iron, { p: [0, 1.95, 0], ...SHINY })
+    .add(tor(0.36, 0.035), trim, { p: [0, 1.96, 0], r: [PI / 2, 0, 0], ...SHINY })
+    .add(lathe([[0.37, 1.95], [0.55, 1.72], [0.57, 1.7]], 24, PI * 0.42, PI * 1.16), plate, { kind: 'shiny' });
+  if (m) head.add(rbox(0.08, 0.14, 0.5, 0.03), trim, { p: [0, 2.3, -0.02], ...SHINY }).add(new THREE.OctahedronGeometry(0.09), eye, { p: [0, 2.12, 0.34], s: [1, 1, 0.5], ...GLOW });
+  else {
+    head.add(sph(0.085), trim, { p: [0, 2.14, 0.32], s: [1, 1, 0.45], ...SHINY });
+    for (const s of [-1, 1]) head.tube([[s * 0.04, 2.19, 0.33], [s * 0.2, 2.28, 0.31], [s * 0.34, 2.46, 0.26], [s * 0.38, 2.62, 0.22]], [0.055, 0.05, 0.035, 0.004], trim, { flat: 0.35, up: [0, 0, 1], kind: 'shiny' });
+  }
+
+  const sh = [0.5, 1.38, 0];
+  const armFor = (s, hd) => {
+    const [A, H] = armPart(s, { upper: joint, lower: m ? plate : '#3f6b4f', hand: iron, el: [0.66, 1.1, 0.04], hd, r: 0.115, sh });
+    for (let i = 0; i < 3; i++) A.add(rbox(0.38 - i * 0.02, 0.1, 0.44 - i * 0.03, 0.04), i === 0 ? plate : iron, { p: [s * (0.57 + i * 0.07), 1.52 - i * 0.11, 0], r: [0, 0, -s * 0.5], ...SHINY })
+      .add(rbox(0.385 - i * 0.02, 0.025, 0.445 - i * 0.03, 0.01), trim, { p: [s * (0.555 + i * 0.07), 1.475 - i * 0.11, 0], r: [0, 0, -s * 0.5], line: false });
+    A.add(tor(0.125, 0.04), m ? trim : '#c7322f', { p: [s * 0.71, H[1] + 0.08, H[2] * 0.7], r: [PI / 2 - 0.5, 0, 0] });
+    if (m) A.add(cyl(0.15, 0.15, 0.12, 18), '#23262e', { p: [s * 0.82, 1.45, -0.02], r: [0, 0, PI / 2] }).add(cyl(0.065, 0.065, 0.13, 12), '#c6ccd6', { p: [s * 0.83, 1.45, -0.02], r: [0, 0, PI / 2], ...SHINY });
+    else for (let i = 0; i < 3; i++) A.add(cone(0.04, 0.1, 6), '#cfd5de', { p: [s * 0.79, H[1] + 0.06 + i * 0.1, 0.03], r: [0, 0, -s * PI / 2], ...SHINY });
+    return [A, H];
+  };
+  // sağ əl: enerji katanası
+  const [armR, hR] = armFor(-1, [0.72, 0.92, 0.2]);
+  const [x, y, z] = hR;
+  armR.bone([x + 0.1, y + 0.07, z - 0.14], [x - 0.04, y - 0.03, z + 0.09], 0.045, 0.045, '#1c1c24')
+    .add(tor(0.085, 0.03), trim, { p: [x - 0.07, y - 0.05, z + 0.13], r: [0.45, -0.55, 0], ...SHINY })
+    .tube([[x - 0.09, y - 0.06, z + 0.16], [x - 0.3, y - 0.2, z + 0.5], [x - 0.48, y - 0.3, z + 0.8], [x - 0.58, y - 0.32, z + 1.02]], [0.075, 0.085, 0.07, 0.006], blade, { kind: 'glow', flat: 0.22, up: [0, 1, 0], seg: 30 })
+    .tube([[x - 0.1, y - 0.02, z + 0.18], [x - 0.3, y - 0.14, z + 0.5], [x - 0.48, y - 0.23, z + 0.8]], [0.012, 0.015, 0.006], '#ffffff', GLOW);
+  const [armL] = armFor(1, [0.74, 0.96, 0.14]);
+  armL.bone([0.62, 0.86, 0.22], [0.98, 1.02, -0.42], 0.05, 0.05, '#20202a').bone([0.6, 0.85, 0.25], [0.5, 0.81, 0.45], 0.042, 0.042, '#1c1c24')
+    .add(tor(0.065, 0.022), trim, { p: [0.62, 0.86, 0.22], r: [0.2, -0.5, 0], ...SHINY });
+  const flap = new Part([0.12, 1.55, -0.2]);
+  flap.tube([[0.12, 1.55, -0.2], [0.48, 1.7, -0.3], [0.8, 1.66, -0.34], [1.0, 1.48, -0.36]], [0.06, 0.1, 0.11, 0.05], cloth, { flat: 0.2, up: [0, 1, 0] });
+  // çiyindəki kiçik qurbağa
+  torso.add(sph(0.11), '#5cb84a', { p: [-0.5, 1.74, 0.06], s: [1, 0.85, 0.9] }).add(sph(0.075), '#e8e6b0', { p: [-0.5, 1.72, 0.13], s: [1, 0.8, 0.5], line: false });
+  for (const s of [-1, 1]) torso.add(sph(0.045), '#5cb84a', { p: [-0.5 + s * 0.055, 1.84, 0.08] }).add(sph(0.022), '#20150f', { p: [-0.5 + s * 0.055, 1.845, 0.12], line: false });
+  return { torso, head, armL, armR, ...legs, flapA: flap };
+}
+
+/* ---------- İLDIRIM LONİ: fırtına yarışçısı kostyumu ---------- */
+function modelStormLoni(c) {
+  const fur = '#d9b98c', light = '#f2e2c4', pink = '#f0a7a0', suit = '#25294a', suit2 = '#14b8a6', violet = '#8b5cf6', arc = '#8ff7ff', boot = '#2b2f55';
+  const legs = legsPair({ hip: 0.74, thigh: suit, shin: suit2, boot, sole: violet, big: 1.05 });
+  for (const [k, s] of [['legR', -1], ['legL', 1]]) legs[k].add(rbox(0.05, 0.22, 0.03, 0.01), arc, { p: [s * 0.31, 0.56, 0.11], r: [0, 0, s * 0.25], ...GLOW });
+  const torso = new Part([0, 0.8, 0]);
+  torso.add(lathe([[0.22, 0.72], [0.25, 0.92], [0.3, 1.18], [0.23, 1.34], [0.09, 1.41]]), suit, { s: [1, 1, 0.88] })
+    .add(tor(0.25, 0.04), violet, { p: [0, 0.86, 0], r: [PI / 2, 0, 0], s: [1.02, 0.9, 1] });
+  for (const s of [-1, 1]) torso.tube([[s * 0.24, 1.3, 0.1], [s * 0.14, 1.12, 0.26], [s * 0.04, 0.96, 0.24]], [0.03, 0.035, 0.015], suit2)
+    .add(sph(0.12), violet, { p: [s * 0.3, 1.3, 0] });
+  torso.add(new THREE.OctahedronGeometry(0.075), arc, { p: [0, 1.2, 0.27], s: [1.3, 1, 0.4], ...GLOW })
+    .add(sph(0.13), light, { p: [0, 0.82, -0.3] });
+  const head = new Part([0, 1.45, 0]);
+  head.add(sph(0.37, 26, 20), fur, { p: [0, 1.8, 0] })
+    .add(sph(0.17), light, { p: [0, 1.68, 0.27], s: [1.25, 0.85, 0.95] })
+    .add(sph(0.05), '#d9736c', { p: [0, 1.75, 0.45] })
+    .smile([0, 1.66, 0.43], 0.09, 0.015, '#4a2218', false, PI * 0.7)
+    .add(rbox(0.07, 0.07, 0.03, 0.01), '#ffffff', { p: [0, 1.575, 0.415] })
+    .eye(-0.14, 1.87, 0.31, 0.1, '#3a2210').eye(0.14, 1.87, 0.31, 0.1, '#3a2210')
+    // alında qaldırılmış yarış eynəyi
+    .add(tor(0.355, 0.04), violet, { p: [0, 2.05, 0], r: [PI / 2 - 0.12, 0, 0] });
+  for (const s of [-1, 1]) {
+    head.add(tor(0.1, 0.035), violet, { p: [s * 0.13, 2.09, 0.31], r: [-0.3, s * 0.3, 0], ...SHINY })
+      .add(sph(0.085), arc, { p: [s * 0.13, 2.09, 0.3], s: [1, 1, 0.45], ...SHINY })
+      .tube([[s * 0.15, 2.1, -0.04], [s * 0.23, 2.5, -0.06], [s * 0.3, 2.86, -0.1], [s * 0.37, 3.06, -0.16]], [0.095, 0.13, 0.11, 0.02], fur, { flat: 0.45, up: [1, 0, 0] })
+      .tube([[s * 0.17, 2.22, 0.015], [s * 0.24, 2.53, 0.005], [s * 0.3, 2.83, -0.045]], [0.035, 0.07, 0.025], pink, { flat: 0.3, up: [1, 0, 0], line: false });
+  }
+  const armFor = (s, el, hd) => armPart(s, { upper: suit, lower: suit2, hand: violet, el, hd });
+  const [armR, hR] = armFor(-1, [0.52, 1.1, 0.06], [0.58, 1.12, 0.3]);
+  const [x, y, z] = hR;
+  armR.bone([x, y - 0.1, z - 0.05], [x, y + 0.05, z + 0.02], 0.05, 0.055, '#20243c')
+    .add(rbox(0.2, 0.17, 0.42, 0.06), violet, { p: [x, y + 0.13, z + 0.12], ...SHINY });
+  for (const d of [-0.075, 0.075]) armR.add(cone(0.075, 0.34, 10), '#ff8a1f', { p: [x + d, y + 0.15, z + 0.5], r: [PI / 2, 0, 0] })
+    .tube([[x + d, y + 0.15, z + 0.66], [x + d * 2.2, y + 0.24, z + 0.72], [x + d, y + 0.2, z + 0.82]], [0.018, 0.014, 0.003], arc, GLOW);
+  const [armL] = armFor(1, [0.55, 1.08, 0], [0.56, 0.86, 0.1]);
+  for (const [A, s] of [[armR, -1], [armL, 1]]) A.tube([[s * 0.5, 1.36, 0.08], [s * 0.66, 1.26, 0.1], [s * 0.6, 1.14, 0.12], [s * 0.74, 1.0, 0.14]], [0.012, 0.018, 0.014, 0.003], arc, GLOW);
+  return { torso, head, armL, armR, ...legs };
+}
+
+/* =====================  Cədvəl  ===================== */
+Object.assign(CHARS, {
+  scrap: { menuRy: 0.3, name: 'SCRAP', rarity: 'EFSANEVİ', type: 'KORSAN', build: modelScrap, anim: 'shoot', swing: [0.1, 0.1],
+    hp: 6400, speed: 5.0, range: 8.6, reload: 1.15, superNeed: 4200, proj: 20, desc: 'Korsan tapançası 3 dəmir parçası səpir.', sup: 'Partlayan TNT: hədəfə TNT atır, güclü partlayış və geri itələmə.',
+    pal: {}, head: 2.15, how: 'Kupa Yolu 10000 və ya Ultra Sandıq', reach: 8, superReach: 8.5, lobSuper: true },
+  bill: { menuRy: 0.3, name: 'BANDİT BİLL', rarity: 'ENDER', type: 'DƏQİQ ATICI', build: modelBill, anim: 'shoot', swing: [0.1, 0.1],
+    hp: 5400, speed: 5.2, range: 11, reload: 1.0, superNeed: 4000, proj: 24, desc: 'İki tapançadan qoşa güllə.', sup: 'Qızıl Yağışı: seçilən sahəyə 8 dalğa qızıl yağır.',
+    pal: {}, head: 2.05, how: 'Kupa Yolu 5700 və ya Ultra Sandıq', superReach: 10, lobSuper: true },
+  bart: { menuRy: 0.3, name: 'BART', rarity: 'NADİR', type: 'PARTLAYICI', build: modelBart, anim: 'shoot', swing: [0.1, 0.25],
+    hp: 5600, speed: 5.0, range: 10.5, reload: 1.1, superNeed: 3900, proj: 22, desc: 'Tək, güclü barıt gülləsi.', sup: 'Ağır Bomba: divarın üstündən atılır, partlayıb yandırır.',
+    pal: {}, head: 2.2, how: 'Bazar və ya Ultra Sandıq', superReach: 9, lobSuper: true },
+  geao: { menuRy: 0.3, name: 'GEAO-BOLT', rarity: 'NADİR', type: 'KONTROL', build: modelGeao, anim: 'shoot', swing: [0.25, 0.1],
+    hp: 5800, speed: 5.0, range: 9.8, reload: 1.05, superNeed: 3900, proj: 19, desc: 'Elektrik qövsü rəqibdən rəqibə sıçrayır.', sup: 'Yüksək Gərginlik: ətrafdakıları vurur və 0.9 san. dondurur.',
+    pal: {}, head: 2.1, how: 'Kupa Yolu 9000 və ya Ultra Sandıq', superReach: 3.6 },
+  ronin: { menuRy: 0.3, name: 'RONİN', rarity: 'XROMATİK', type: 'SAMURAY', build: modelRonin, anim: 'slash', swing: [0.3, 0.3],
+    hp: 6800, speed: 5.5, range: 4.2, reload: 0.95, superNeed: 4200, arc: 2.3, desc: 'Sürətli enerji katanası dalğası.', sup: 'İldırım Kəsimi: irəli atılıb yolundakıları kəsir.',
+    pal: { iron: '#3a3f4a', plate: '#b52f2c', joint: '#3f6b4f', trim: '#e8b53a', cloth: '#c7322f', eye: '#6fe8ff', blade: '#8ff0ff' },
+    skin: { name: 'Polad Ronin', price: 0, passOnly: true, pal: { mecha: true, iron: '#3b4252', plate: '#e9edf5', joint: '#6d28d9', trim: '#22d3ee', cloth: '#6d28d9', eye: '#ffd23f', blade: '#c4a1ff' } },
+    head: 2.25, how: 'Yalnız Roki Pass 50-ci kademə', passOnly: 50, superReach: 5.5 }
+});
+ORDER.push('bart', 'geao', 'bill', 'scrap', 'ronin');
+CHARS.loni.storm = modelStormLoni;
+CHARS.ronin.legend = () => modelRonin({ iron: '#2a2140', plate: '#f2b82e', joint: '#123a8c', trim: '#fff2b0', cloth: '#1d6fe0', eye: '#7dffea', blade: '#ffd95a' });
+/* əlavə (ikinci) kostyumlar: save[key] === true geyinilib, undefined — alınmayıb */
+const ALT_SKINS = {
+  foxlen: { key: 'santa', price: 0 },
+  loni: { key: 'storm', name: 'İldırım Loni', price: 149 },
+  ronin: { key: 'legend', name: 'Roki Əfsanə Ronin' }
+};
+const SKIN_KEYS = Object.values(ALT_SKINS).map(a => a.key);
+
+/* =====================  Hücumlar  ===================== */
+const rangeMul = f => f.hyperT > 0 ? f.def.hyper.range ?? 1 : 1;
+CHARS.scrap.atk = function (f, ax, az, anim, alive) {
+  anim(0.25); f.cool = 0.55;
+  for (const [a, side] of [[-0.13, -0.15], [0, 0], [0.13, 0.15]]) {
+    const g = Math.atan2(ax, az) + a;
+    this.shoot(f, Math.sin(g), Math.cos(g), 'scrap', 680, side, !a);
+  }
+};
+CHARS.bill.atk = function (f, ax, az, anim, alive) {
+  f.cool = 0.5;
+  for (let i = 0; i < 2; i++) this.later(i * 0.11, alive(() => { anim(0.16); this.shoot(f, ax, az, 'bullet', 740, i ? 0.24 : -0.24); }));
+};
+CHARS.bart.atk = function (f, ax, az, anim) {
+  anim(0.3); f.cool = 0.6;
+  const bonus = f.nextBonus || 0;
+  f.nextBonus = 0;
+  this.shoot(f, ax, az, 'powder', 1380 + bonus);
+  if (bonus) this.shots[this.shots.length - 1].splash = 1.8;
+};
+CHARS.geao.atk = function (f, ax, az, anim) {
+  anim(0.3); f.cool = 0.6;
+  this.shoot(f, ax, az, 'arc', 960);
+  this.shots[this.shots.length - 1].bounce = 2;
+};
+CHARS.ronin.atk = function (f, ax, az, anim, alive) {
+  anim(0.36); f.cool = 0.48;
+  const r = f.def.range * rangeMul(f);
+  this.later(0.11, alive(() => {
+    this.melee(f, ax, az, r, f.def.arc / 2, 1420);
+    this.slashFx(f, ax, az, r, f.def.arc);
+  }));
+};
+
+/* =====================  Superlər  ===================== */
+const aimPoint = (f, tx, tz, max) => {
+  const m = Math.min(max, Math.hypot(tx - f.x, tz - f.z)) / (Math.hypot(tx - f.x, tz - f.z) || 1);
+  return [clamp(f.x + (tx - f.x) * m, -HW + 0.3, HW - 0.3), clamp(f.z + (tz - f.z) * m, -HH + 0.3, HH - 0.3)];
+};
+CHARS.scrap.supr = function (f, ax, az, tx, tz) {
+  f.anim = { t: 0, dur: 0.45 };
+  const [x, z] = aimPoint(f, tx, tz, 9);
+  this.throwBomb(f, x, z, { dur: 0.9, radius: 3, dmg: 2400, knock: 2.4, color: '#ff9d2e', tnt: true });
+};
+CHARS.bart.supr = function (f, ax, az, tx, tz) {
+  f.anim = { t: 0, dur: 0.45 };
+  const [x, z] = aimPoint(f, tx, tz, 10);
+  this.throwBomb(f, x, z, { dur: 0.75, radius: 3.2, dmg: 2250, knock: 1, color: '#ff7a3a', burn: 260 });
+};
+CHARS.bill.supr = function (f, ax, az, tx, tz) {
+  f.anim = { t: 0, dur: 0.5 };
+  const [x, z] = aimPoint(f, tx, tz, 10);
+  this.goldRain(f, x, z);
+};
+CHARS.geao.supr = function (f) {
+  f.anim = { t: 0, dur: 0.5 };
+  const radius = 3.9;
+  const near = this.enemiesOf(f).filter(e => !e.dash?.leap && Math.hypot(e.x - f.x, e.z - f.z) <= radius + 0.3);
+  this.aoe(f, f.x, f.z, radius, 1650);
+  for (const e of near) if (e.alive) { e.stunT = 0.9; this.floater('DONDU!', 'super', e.x, e.z, 3); }
+  this.shockwave(f.x, f.z, radius, '#8ff7ff'); this.spark(f.x, 1.4, f.z, '#8ff7ff', 20);
+};
+CHARS.ronin.supr = function (f, ax, az) {
+  f.anim = { t: 0, dur: 0.4 };
+  f.dash = { dx: ax, dz: az, speed: 19, t: 6 / 19, hit: new Set(), dmg: 2500, end: () => { this.shockwave(f.x, f.z, 2.4, '#8ff0ff'); this.spark(f.x, 1.2, f.z, '#8ff0ff', 14); } };
+};
+
+/* =====================  Aksesuarlar  ===================== */
+Object.assign(BRAWLER_GADGETS, {
+  scrap: {
+    name: 'Zibil Səngəri', cd: 16, text: 'Zibil Səngəri: qarşısına 2600 canlı qutu qoyur və 2.5 san. görünməz olur.',
+    when: (f, d) => d < 9 && f.hp < f.maxHp * 0.75,
+    use(f) {
+      const x = f.x + Math.sin(f.yaw) * 1.3, z = f.z + Math.cos(f.yaw) * 1.3;
+      this.addCover(f, x, z);
+      f.stealthT = 2.5; f.revealT = -9;
+      return true;
+    }
+  },
+  bill: {
+    name: 'Qızıl Güc', cd: 17, text: 'Qızıl Güc: 4 san. zərər +45% və 1400 qızıl zireh.',
+    when: (f, d) => d < f.def.range && f.shield <= 0,
+    use(f) { f.buffT = 4; f.buffK = 1.45; f.dmgMul *= 1.45; this.giveShield(f, 1400, 4, '#ffd23f'); return true; }
+  },
+  bart: {
+    name: 'Qığılcım Barutu', cd: 15, text: 'Qığılcım Barutu: növbəti güllə +650 zərər vurur və partlayır.',
+    when: (f, d) => d < f.def.range && !f.nextBonus,
+    use(f) { if (f.nextBonus) return false; f.nextBonus = 650; this.spark(f.x, 1.3, f.z, '#ffb020', 14); return true; }
+  },
+  geao: {
+    name: 'Bobin Sürətləndirici', cd: 15, text: 'Bobin Sürətləndirici: 3 san. sürət +35% və 2 sursat.',
+    when: (f, d) => d < 12 && f.ammo < 2,
+    use(f) { f.boostT = 3; f.ammo = Math.min(3, f.ammo + 2); this.shockwave(f.x, f.z, 1.6, '#8ff7ff'); return true; }
+  },
+  ronin: {
+    name: 'Tüstü Pərdəsi', cd: 16, text: 'Tüstü Pərdəsi: 2.2 san. görünməz olur və 1100 can bərpa edir.',
+    when: (f, d) => d < 8 && f.hp < f.maxHp * 0.7,
+    use(f) {
+      const heal = Math.round(Math.min(f.maxHp - f.hp, 1100));
+      f.hp += heal; f.stealthT = 2.2; f.revealT = -9;
+      this.spark(f.x, 1.2, f.z, '#cfd6e4', 22); this.shockwave(f.x, f.z, 1.9, '#cfd6e4');
+      if (f.isPlayer && heal) this.floater(`+${heal}`, 'heal', f.x, f.z, 3);
+      return true;
+    }
+  }
+});
+for (const id of ['scrap', 'bill', 'bart', 'geao', 'ronin']) CHARS[id].gadgetText = BRAWLER_GADGETS[id].text;
+Object.assign(HYPERS, {
+  scrap: { name: 'Xəzinə Fırtınası', dmg: 1.35, speed: 1.2, dur: 5 },
+  bill: { name: 'Qanun Mənəm', dmg: 1.32, reload: 0.7, dur: 5 },
+  bart: { name: 'Cəhənnəm Barutu', dmg: 1.45, speed: 1.15, dur: 5 },
+  geao: { name: 'Həddən Artıq Yük', dmg: 1.35, speed: 1.25, taken: 0.8, dur: 5 },
+  ronin: { name: 'Polad İradə', dmg: 1.3, speed: 1.25, range: 1.2, dur: 5 }
+});
+for (const id of ['scrap', 'bill', 'bart', 'geao', 'ronin']) CHARS[id].hyper = HYPERS[id];
+
+/* =====================  Döyüş əlavələri  ===================== */
+Object.assign(Battle.prototype, {
+  giveShield(f, hp, time, color) {
+    f.shield = hp; f.shieldT = time;
+    if (!f.bubble) {
+      f.bubble = new THREE.Mesh(sph(1.15, 18, 14), new THREE.MeshBasicMaterial({ color: '#6fd8ff', transparent: true, opacity: 0.3, depthWrite: false }));
+      f.holder.add(f.bubble);
+    }
+    f.bubble.material.color?.set(color);
+    f.bubble.visible = true; f.bubble.position.y = 1.05;
+    this.shockwave(f.x, f.z, 1.8, color);
+  },
+  /* qövslə atılan partlayıcı */
+  throwBomb(f, x, z, o) {
+    const g = new THREE.Group();
+    const add = (geo, color, y) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color })); m.position.y = y; g.add(m); return m; };
+    if (o.tnt) { for (const s of [-0.17, 0, 0.17]) add(cyl(0.1, 0.1, 0.55, 8), '#d8332f', 0).position.x = s; add(tor(0.24, 0.05), '#3a2a1a', 0).rotation.x = PI / 2; }
+    else { add(sph(0.36, 14, 10), '#35333f', 0); add(cyl(0.11, 0.11, 0.14, 8), '#9aa0aa', 0.36); }
+    add(sph(0.1, 8, 6), '#ffd23f', 0.52);
+    g.position.set(f.x, 1.4, f.z);
+    this.scene.add(g);
+    this.lobs.push({ f, g, x0: f.x, z0: f.z, x1: x, z1: z, t: 0, dur: o.dur, radius: o.radius, dmg: o.dmg, color: o.color, knock: o.knock, burn: o.burn });
+    this.sfx?.('shot', f);
+  },
+  goldRain(f, x, z) {
+    const radius = 3.2, big = f.hyperT > 0 ? 1.15 : 1;
+    const g = new THREE.Group(), coins = [];
+    const ring = new THREE.RingGeometry(radius - 0.15, radius, 40); ring.rotateX(-PI / 2);
+    const mark = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.85, depthWrite: false }));
+    mark.position.y = 0.08; g.add(mark);
+    const geo = cyl(0.2, 0.2, 0.07, 10);
+    for (let i = 0; i < 30; i++) {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: i % 3 ? '#ffcf2e' : '#fff0a0' }));
+      const a = i * 2.4, r = radius * Math.sqrt((i + 1) / 31);
+      m.position.set(Math.cos(a) * r, 0.5 + (i * 0.73) % 4, Math.sin(a) * r);
+      g.add(m); coins.push(m);
+    }
+    g.position.set(x, 0, z);
+    this.scene.add(g);
+    this.zones.push({ kind: 'rain', f, team: f.team, x, z, radius: radius * big, t: 2.6, tick: 0, waves: 8, g, coins, pop: 0 });
+  },
+  addBurn(f, x, z, radius, dps, time) {
+    const g = new THREE.Group(), geo = new THREE.CircleGeometry(radius, 36); geo.rotateX(-PI / 2);
+    const disc = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#ff6a1a', transparent: true, opacity: 0.4, depthWrite: false }));
+    disc.position.y = 0.07; g.add(disc);
+    g.position.set(x, 0, z);
+    this.scene.add(g);
+    this.zones.push({ kind: 'burn', f, team: f.team, x, z, radius, dps, t: time, tick: 0.5, g, pop: 0 });
+  },
+  addCover(f, x, z) {
+    const g = new THREE.Group();
+    const add = (geo, color, y) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color })); m.position.y = y; g.add(m); return m; };
+    add(cyl(0.68, 0.56, 1.25, 14), '#8b93a1', 0.63); add(cyl(0.75, 0.75, 0.15, 14), '#aeb6c3', 1.32); add(tor(0.66, 0.06), '#5b6270', 0.35).rotation.x = PI / 2; add(tor(0.69, 0.06), '#5b6270', 0.95).rotation.x = PI / 2;
+    add(sph(0.14, 8, 6), '#ffd23f', 1.45);
+    g.position.set(x, 0, z);
+    this.scene.add(g);
+    this.zones.push({ kind: 'cover', f, team: f.team, x, z, radius: 0.85, hp: 2600, t: 6.5, g, pop: 0 });
+  }
+});
+{
+  const base = Battle.prototype.stepGadgetZone;
+  Battle.prototype.stepGadgetZone = function (z, i, dt) {
+    if (z.kind === 'rain') {
+      for (const m of z.coins) { m.position.y -= dt * 7; if (m.position.y < 0.2) m.position.y += 4; m.rotation.x += dt * 9; }
+      if ((z.tick -= dt) <= 0 && z.waves > 0) { z.tick = 0.3; z.waves--; this.aoe(z.f, z.x, z.z, z.radius - 0.3, 420); this.spark(z.x, 0.4, z.z, '#ffd23f', 6); }
+      if (z.t <= 0) { this.scene.remove(z.g); this.zones.splice(i, 1); }
+      return true;
+    }
+    if (z.kind === 'cover') {
+      if (z.t <= 0 || z.hp <= 0) { this.scene.remove(z.g); this.zones.splice(i, 1); this.spark(z.x, 0.8, z.z, '#cfd6e0', 12); }
+      return true;
+    }
+    if (z.kind === 'burn') {
+      if ((z.tick -= dt) <= 0) { z.tick = 0.5; this.aoe(z.f, z.x, z.z, z.radius - 0.3, z.dps / 2); this.spark(z.x, 0.5, z.z, '#ff9d2e', 8); }
+      if (z.t <= 0) { this.scene.remove(z.g); this.zones.splice(i, 1); }
+      return true;
+    }
+    return base.call(this, z, i, dt);
+  };
+}

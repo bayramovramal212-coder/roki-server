@@ -1,4 +1,4 @@
-// ROKİ STARS serveri: onlayn maçlar (boş yerləri botlar tutur), dost ID-si, istəklər, komanda, Arena söhbəti.
+// ROKİ STARS serveri: onlayn maçlar (boş yerləri botlar tutur), dost ID-si, istəklər, komanda, Arenalar (klanlar).
 // Oyunun özünü də paylayır: http://ÜNVAN:PORT  →  oyun açılır və bu serverə qoşulur.
 // Qeyd: parol yoxdur. Hər cihazın ID-si gizli açarla qorunur; data.json server sönəndə qala bilər, pulsuz hostinqlərdə silinə bilər.
 import fs from 'fs';
@@ -27,10 +27,10 @@ const web = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...(gz && { 'content-encoding': 'gzip' }) });
   res.end(gz ? pageGz : page);
 });
-const wss = new WebSocketServer({ server: web, maxPayload: 8192 });
+const wss = new WebSocketServer({ server: web, maxPayload: 32768 });
 
 /* ---------- yadda saxlanan məlumat ---------- */
-let db = { keys: {}, profiles: {}, friends: {}, inbox: {} };
+let db = { keys: {}, profiles: {}, friends: {}, inbox: {}, clans: {} };
 try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA, 'utf8')) }; } catch { }
 let saveT = null;
 const save = () => { saveT ||= setTimeout(() => { saveT = null; fs.writeFile(DATA, JSON.stringify(db), () => { }); }, 1000); };
@@ -40,7 +40,7 @@ const num = (v, lo, hi, d = 0) => Number.isFinite(+v) ? Math.max(lo, Math.min(hi
 const send = (ws, data) => { if (ws?.readyState === 1) ws.send(JSON.stringify(data)); };
 const isId = id => typeof id === 'string' && /^[ABCDEFGHJKLMNPQRSTUVWXYZ2-9]{10}$/.test(id);
 const online = new Map();   // id -> ws
-const skinVal = v => v === 'santa' ? 'santa' : !!v;
+const skinVal = v => ['santa', 'storm', 'legend'].includes(v) ? v : !!v;
 const profile = p => ({
   name: text(p.name, 14) || 'Oyunçu', icon: text(p.icon, 2), trophies: num(p.trophies, 0, 1e6),
   brawler: Object.hasOwn(CHARACTERS, p.brawler) ? p.brawler : 'addi', level: Math.round(num(p.level, 1, 11, 1)), skin: skinVal(p.skin)
@@ -220,19 +220,103 @@ function action(ws, d) {
   else if (d.k === 'hyp') b.useHyper(f);
 }
 
-/* ---------- Arena söhbəti ---------- */
-const arenas = new Map();
-function arenaMembers(a) {
-  for (const ws of a.members.keys())
-    send(ws, { type: 'arena_members', members: [...a.members].filter(([w]) => w !== ws).map(([, p]) => p) });
+/* ---------- Arenalar (klanlar) ---------- */
+const CLAN_MAX = 30, CLANS_MAX = 500;
+const isTag = t => typeof t === 'string' && /^#[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4,8}$/.test(t);
+const clanOf = id => Object.values(db.clans).find(c => c.members[id]);
+const snapshot = p => ({ name: text(p?.name, 14) || 'Oyunçu', icon: text(p?.icon, 2), trophies: num(p?.trophies, 0, 1e6), brawler: Object.hasOwn(CHARACTERS, p?.brawler) ? p.brawler : 'addi' });
+const chatLine = m => ({ sender: text(m?.sender, 14), icon: text(m?.icon, 2), text: text(m?.text, 160), time: text(m?.time, 5) });
+const clanCfg = d => ({ emblem: Math.round(num(d.emblem, 0, 7)), type: Math.round(num(d.ctype ?? d.type, 0, 1)), need: Math.round(num(d.need, 0, 1e5)) });
+const clanView = c => ({ ...c, members: Object.entries(c.members).map(([id, p]) => ({ id, ...p, online: online.has(id) })) });
+function clanPush(c) {
+  const msg = { type: 'clan', clan: clanView(c) };
+  for (const id of Object.keys(c.members)) send(online.get(id), msg);
 }
-function leaveArena(ws) {
-  const a = ws.arena;
-  if (!a) return;
-  ws.arena = null;
-  a.members.delete(ws);
-  arenaMembers(a);
+function clanLeave(id) {
+  const c = clanOf(id);
+  if (!c) return;
+  delete c.members[id];
+  const rest = Object.keys(c.members);
+  if (!rest.length) delete db.clans[c.tag];
+  else { if (c.leader === id) c.leader = rest[0]; clanPush(c); }
+  save();
 }
+function newTag() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let tag;
+  do tag = '#' + Array.from({ length: 6 }, () => abc[crypto.randomInt(abc.length)]).join(''); while (db.clans[tag]);
+  return tag;
+}
+/* pulsuz hostinqdə server yenidən başlayanda məlumat silinə bilər: üzvün nüsxəsindən bərpa edilir */
+function clanRestore(id, have) {
+  if (!have || !isTag(have.tag) || db.clans[have.tag] || Object.keys(db.clans).length >= CLANS_MAX) return null;
+  const members = {};
+  for (const m of (Array.isArray(have.members) ? have.members : []).slice(0, CLAN_MAX))
+    if (isId(m?.id) && !clanOf(m.id)) members[m.id] = snapshot(m);
+  if (!members[id]) return null;
+  const c = { tag: have.tag, name: text(have.name, 18) || 'ARENA', ...clanCfg(have), leader: members[have.leader] ? have.leader : id, members, messages: (Array.isArray(have.messages) ? have.messages : []).slice(-15).map(chatLine) };
+  db.clans[c.tag] = c; save();
+  return c;
+}
+const clanHandlers = {
+  clan_sync(ws, d) {
+    let c = clanOf(ws.id) || clanRestore(ws.id, d.clan);
+    if (!c) return send(ws, { type: 'clan', clan: null });
+    c.members[ws.id] = snapshot(db.profiles[ws.id]); save();
+    clanPush(c);
+  },
+  clan_list(ws, d) {
+    const q = text(d.q, 18).trim().toLowerCase();
+    const list = Object.values(db.clans).filter(c => !q || c.name.toLowerCase().includes(q) || c.tag.toLowerCase().includes(q))
+      .map(c => ({ tag: c.tag, name: c.name, emblem: c.emblem, type: c.type, need: c.need, count: Object.keys(c.members).length, trophies: Object.values(c.members).reduce((a, p) => a + p.trophies, 0) }))
+      .sort((a, b) => b.trophies - a.trophies).slice(0, 40);
+    send(ws, { type: 'clan_list', list });
+  },
+  clan_create(ws, d) {
+    const name = text(d.name, 18).trim();
+    if (name.length < 3) return send(ws, { type: 'clan_err', why: 'name' });
+    if (Object.keys(db.clans).length >= CLANS_MAX || Date.now() - (ws.lastClan || 0) < 5000) return send(ws, { type: 'clan_err', why: 'limit' });
+    ws.lastClan = Date.now();
+    clanLeave(ws.id);
+    const c = { tag: newTag(), name, ...clanCfg(d), leader: ws.id, members: { [ws.id]: snapshot(db.profiles[ws.id]) }, messages: [] };
+    db.clans[c.tag] = c; save();
+    send(ws, { type: 'clan_joined' });
+    clanPush(c);
+  },
+  clan_join(ws, d) {
+    const c = isTag(d.tag) && db.clans[d.tag];
+    const fail = why => send(ws, { type: 'clan_err', why });
+    if (!c) return fail('gone');
+    if (c.members[ws.id]) return;
+    if (c.type) return fail('closed');
+    if (Object.keys(c.members).length >= CLAN_MAX) return fail('full');
+    const p = snapshot(db.profiles[ws.id]);
+    if (p.trophies < c.need) return fail('cups');
+    clanLeave(ws.id);
+    c.members[ws.id] = p; save();
+    send(ws, { type: 'clan_joined' });
+    clanPush(c);
+  },
+  clan_leave(ws) { clanLeave(ws.id); send(ws, { type: 'clan', clan: null }); },
+  clan_cfg(ws, d) {
+    const c = clanOf(ws.id);
+    if (!c || c.leader !== ws.id) return;
+    const name = text(d.name, 18).trim();
+    if (name.length >= 3) c.name = name;
+    Object.assign(c, clanCfg({ ...d, emblem: c.emblem })); save();
+    clanPush(c);
+  },
+  clan_chat(ws, d) {
+    const c = clanOf(ws.id), now = Date.now();
+    if (!c || now - (ws.lastChat || 0) < 700) return; // spam qarşısı
+    ws.lastChat = now;
+    const p = db.profiles[ws.id];
+    const message = chatLine({ sender: p.name, icon: p.icon, text: d.text, time: d.time });
+    if (!message.text) return;
+    c.messages = [...c.messages, message].slice(-50); save();
+    for (const id of Object.keys(c.members)) send(online.get(id), { type: 'clan_chat', message });
+  }
+};
 
 /* ---------- mesajlar ---------- */
 const handlers = {
@@ -310,44 +394,9 @@ const handlers = {
   unqueue: ws => unqueue(ws),
   in: input,
   act: action,
-  leave_match: ws => leaveMatch(ws),
-
-  arena_join(ws, d) {
-    leaveArena(ws);
-    const id = text(d.arenaId, 20);
-    if (!arenas.has(id)) {
-      if (arenas.size >= 500) return;
-      arenas.set(id, { name: '', messages: [], members: new Map() });
-    }
-    const a = arenas.get(id);
-    if (a.members.size >= 30) return;
-    const p = d.player || {};
-    a.members.set(ws, { name: text(p.name, 14), icon: text(p.icon, 2), trophies: num(p.trophies, 0, 1e6), brawler: text(p.brawler, 12) });
-    ws.arena = a;
-    send(ws, { type: 'arena_history', name: a.name, messages: a.messages });
-    arenaMembers(a);
-  },
-  arena_leave: ws => leaveArena(ws),
-  arena_event(ws, d) {
-    const a = ws.arena;
-    if (!a) return;
-    let out;
-    if (d.eventType === 'chat_message') {
-      const now = Date.now();
-      if (now - (ws.lastChat || 0) < 700) return; // spam qarşısı
-      ws.lastChat = now;
-      const m = d.message || {};
-      const message = { sender: a.members.get(ws).name, icon: text(m.icon, 2), text: text(m.text, 160), time: text(m.time, 5) };
-      if (!message.text) return;
-      a.messages = [...a.messages, message].slice(-50);
-      out = { type: 'arena_event', eventType: 'chat_message', message };
-    } else if (d.eventType === 'rename_arena') {
-      a.name = text(d.name, 20);
-      out = { type: 'arena_event', eventType: 'rename_arena', name: a.name };
-    } else return;
-    for (const other of a.members.keys()) if (other !== ws) send(other, out);
-  }
+  leave_match: ws => leaveMatch(ws)
 };
+for (const [type, fn] of Object.entries(clanHandlers)) handlers[type] = (ws, d) => ws.id && db.profiles[ws.id] && fn(ws, d);
 
 wss.on('connection', ws => {
   ws.invites = new Set(); ws.asked = new Set(); ws.budget = 120; ws.alive = true;
@@ -361,8 +410,8 @@ wss.on('connection', ws => {
     try { handlers[data.type](ws, data); } catch (e) { console.error(data.type, e); }
   });
   ws.on('close', () => {
-    leaveArena(ws); leaveMatch(ws); unqueue(ws); leaveParty(ws);
-    if (ws.id && online.get(ws.id) === ws) online.delete(ws.id);
+    leaveMatch(ws); unqueue(ws); leaveParty(ws);
+    if (ws.id && online.get(ws.id) === ws) { online.delete(ws.id); const c = clanOf(ws.id); if (c) clanPush(c); }
   });
 });
 setInterval(() => { for (const ws of wss.clients) ws.budget = Math.min(120, ws.budget + 60); }, 1000);
@@ -372,5 +421,8 @@ setInterval(() => {
     ws.alive = false; ws.ping();
   }
 }, 15000);
+
+const SELF = process.env.RENDER_EXTERNAL_URL;
+if (SELF) setInterval(() => fetch(SELF + '/health').catch(() => { }), 10 * 60 * 1000);
 
 web.listen(PORT, () => console.log(`ROKİ STARS server işləyir: http://localhost:${PORT}`));
