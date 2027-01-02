@@ -35,7 +35,8 @@ try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA, 'utf8')) }; } catch { }
 let saveT = null;
 const save = () => { saveT ||= setTimeout(() => { saveT = null; fs.writeFile(DATA, JSON.stringify(db), () => { }); }, 1000); };
 
-const text = (v, n) => String(v ?? '').slice(0, n);
+const text = (v, n) => Array.from(String(v ?? '').slice(0, n * 4)).slice(0, n).join(''); // emoji bütöv qalır
+const VERSION = 3; // klient köhnə serveri bundan tanıyır
 const num = (v, lo, hi, d = 0) => Number.isFinite(+v) ? Math.max(lo, Math.min(hi, +v)) : d;
 const send = (ws, data) => { if (ws?.readyState === 1) ws.send(JSON.stringify(data)); };
 const isId = id => typeof id === 'string' && /^[ABCDEFGHJKLMNPQRSTUVWXYZ2-9]{10}$/.test(id);
@@ -176,7 +177,7 @@ function startMatch(mode, groups, teams) {
       while (dt > 1e-4 && !battle.over) { const d = Math.min(0.03, dt); battle.tick(d); dt -= d; }
     } catch (e) { console.error(e); return endMatch(match); }
     if (++n % 2 && !battle.over) return;
-    const msg = JSON.stringify({ type: 's', s: battle.snapshot(), ev: battle.ev, ...(battle.over && { end: battle.winner }) });
+    const msg = JSON.stringify({ type: 's', ts: now, s: battle.snapshot(), ev: battle.ev, ...(battle.over && { end: battle.winner }) });
     battle.ev = [];
     for (const ws of match.seats.keys()) if (ws.readyState === 1 && ws.bufferedAmount < 2e5) ws.send(msg);
     if (battle.over || battle.time > 420) endMatch(match);
@@ -226,7 +227,7 @@ const isTag = t => typeof t === 'string' && /^#[ABCDEFGHJKLMNPQRSTUVWXYZ23456789
 const clanOf = id => Object.values(db.clans).find(c => c.members[id]);
 const snapshot = p => ({ name: text(p?.name, 14) || 'Oyunçu', icon: text(p?.icon, 2), trophies: num(p?.trophies, 0, 1e6), brawler: Object.hasOwn(CHARACTERS, p?.brawler) ? p.brawler : 'addi' });
 const chatLine = m => ({ sender: text(m?.sender, 14), icon: text(m?.icon, 2), text: text(m?.text, 160), time: text(m?.time, 5) });
-const clanCfg = d => ({ emblem: Math.round(num(d.emblem, 0, 7)), type: Math.round(num(d.ctype ?? d.type, 0, 1)), need: Math.round(num(d.need, 0, 1e5)) });
+const clanCfg = d => ({ emblem: Math.round(num(d.emblem, 0, 17)), type: Math.round(num(d.ctype ?? d.type, 0, 1)), need: Math.round(num(d.need, 0, 1e5)) });
 const clanView = c => ({ ...c, members: Object.entries(c.members).map(([id, p]) => ({ id, ...p, online: online.has(id) })) });
 function clanPush(c) {
   const msg = { type: 'clan', clan: clanView(c) };
@@ -303,7 +304,7 @@ const clanHandlers = {
     if (!c || c.leader !== ws.id) return;
     const name = text(d.name, 18).trim();
     if (name.length >= 3) c.name = name;
-    Object.assign(c, clanCfg({ ...d, emblem: c.emblem })); save();
+    Object.assign(c, clanCfg({ ...d, emblem: d.emblem ?? c.emblem })); save();
     clanPush(c);
   },
   clan_chat(ws, d) {
@@ -337,7 +338,7 @@ const handlers = {
     if (Array.isArray(d.friends)) db.friends[id] = [...new Set(d.friends.filter(f => isId(f) && f !== id))].slice(0, 100);
     save();
     if (first) {
-      send(ws, { type: 'hello_ok' });
+      send(ws, { type: 'hello_ok', v: VERSION });
       for (const m of db.inbox[id] || []) send(ws, m);
       delete db.inbox[id];
     }
