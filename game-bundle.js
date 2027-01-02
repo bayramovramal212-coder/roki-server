@@ -2107,7 +2107,7 @@ class Battle {
     this.teamMode = this.mode !== 'showdown';
     this.gasMode = this.mode === 'showdown' || this.mode === 'ko';
     this.gasR = GAS_MAX; this.round = 1; this.wins = [0, 0]; this.breakT = 0; this.roundMsg = ''; this.botNo = 0;
-    this.stats = { kills: 0, damage: 0 };
+    this.stats = { kills: 0, damage: 0, gems: 0 };
     this.matchTime = { gems: 180, ko: 90, football: 210, canalma: 180 }[this.mode] || 150;
     if (sportModes(this.mode)) this.score = [0, 0];
     this.safes = [];
@@ -2731,7 +2731,7 @@ class Battle {
       if (k < 1) continue;
       const f = this.fighters.find(f => f.alive && Math.hypot(f.x - p.x, f.z - p.z) < 1.05);
       if (!f) continue;
-      if (p.kind === 'gem') f.gems++;
+      if (p.kind === 'gem') { f.gems++; if (f.isPlayer) this.stats.gems++; }
       else { f.cubes++; const add = Math.round(f.def.hp * 0.1); f.maxHp += add; f.hp += add; f.dmgMul *= 1.08; if (f.isPlayer) this.floater('GÜC +1', 'heal', f.x, f.z); }
       this.spark(p.x, 0.8, p.z, p.kind === 'gem' ? '#8fe9ff' : '#9dff8a', 7);
       if (f.isPlayer) this.sfx?.('gem', f);

@@ -22,3 +22,8 @@ B) ÖZ KOMPÜTERİNDƏ (eyni Wi-Fi)
 3. Telefonda brauzerdə:  http://KOMPÜTERİN-IP-Sİ:8080   (məs. http://192.168.1.5:8080)
 
 Parametrlər (istəyə görə): PORT, ROKI_QUEUE_MS (oyunçu gözləmə vaxtı, standart 8000 ms).
+
+AVTOMATİK YENİLƏMƏ
+server.js hər 3 dəqiqədən bir bu GitHub repozitoriyasını yoxlayır, yeni versiya varsa özü götürür.
+Render-də əl ilə Deploy basmaq lazım deyil (bu funksiya üçün bir dəfə deploy edildikdən sonra).
+Diqqət: "main" budağına nə göndərilsə, server onu işə salır — GitHub hesabını qoruyun.
